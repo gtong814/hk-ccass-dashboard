@@ -195,32 +195,52 @@ def load_or_update_ccass_cache(ticker: str, target_dates: pd.DatetimeIndex) -> p
     return combined[combined["date"] >= min_date].copy()
 
 # ==========================================
-# 3. Build Per-Ticker HTML Section
+# 3. 建立單一股票 HTML 區塊 + 彙總指標
 # ==========================================
-def build_ticker_section(ticker: str, ccass_df: pd.DataFrame, price_df: pd.DataFrame, is_active: bool) -> str:
+def build_ticker_section(ticker: str, ccass_df: pd.DataFrame, price_df: pd.DataFrame) -> tuple[str, dict]:
     ccass_df["category"] = ccass_df["participant_id"].apply(classify_participant)
     pivot_shares = ccass_df.pivot_table(
         index="date", columns="category", values="shares", aggfunc="sum", fill_value=0
     ).sort_index()
-    pivot_shares["CCASS Total"] = pivot_shares.sum(axis=1)
+    pivot_shares["CCASS總持股"] = pivot_shares.sum(axis=1)
 
     latest_issued = ccass_df.sort_values("date")["total_issued"].iloc[-1]
     diff_5d = pivot_shares.diff(min(5, len(pivot_shares) - 1)).iloc[-1]
     diff_total = pivot_shares.iloc[-1] - pivot_shares.iloc[0]
-    ccass_daily_chg_pct = (pivot_shares["CCASS Total"].diff(1).iloc[-1] / latest_issued) * 100
+    ccass_daily_chg_pct = (pivot_shares["CCASS總持股"].diff(1).iloc[-1] / latest_issued) * 100
     latest_settle = pivot_shares.index[-1].strftime("%Y-%m-%d")
 
     latest_close = price_df["Close"].iloc[-1]
     prev_close = price_df["Close"].iloc[-2]
     price_chg_pct = ((latest_close - prev_close) / prev_close) * 100
 
-    # Alert banner
-    if abs(ccass_daily_chg_pct) > 1.0:
-        alert_html = f'<div class="alert alert-warn">⚠️ <strong>Abnormal Transfer Alert:</strong> CCASS total changed by <strong>{ccass_daily_chg_pct:+.2f}%</strong> on {latest_settle} (possible ADS conversion, placement, or major shareholder deposit).</div>'
-    else:
-        alert_html = f'<div class="alert alert-ok">✅ <strong>Normal Flow:</strong> CCASS total daily change is <strong>{ccass_daily_chg_pct:+.2f}%</strong> on {latest_settle}. No abnormal cross-market transfer detected.</div>'
+    # 供總覽排名表使用的 5 日核心指標
+    fc_5d_m = diff_5d.get("外資託管行", 0) / 1e6
+    fc_5d_pct = (diff_5d.get("外資託管行", 0) / latest_issued) * 100
+    ib_5d_pct = (diff_5d.get("外資投行", 0) / latest_issued) * 100
+    sb_5d_pct = (diff_5d.get("北水(港股通)", 0) / latest_issued) * 100
+    is_abnormal = abs(ccass_daily_chg_pct) > 1.0
 
-    # Dual-axis Plotly chart (Green Up / Red Down)
+    metrics = {
+        "ticker": ticker,
+        "tab_id": ticker.replace(".", "_"),
+        "close": latest_close,
+        "price_chg_pct": price_chg_pct,
+        "fc_5d_m": fc_5d_m,
+        "fc_5d_pct": fc_5d_pct,
+        "ib_5d_pct": ib_5d_pct,
+        "sb_5d_pct": sb_5d_pct,
+        "is_abnormal": is_abnormal,
+        "ccass_daily_chg_pct": ccass_daily_chg_pct,
+    }
+
+    # 異常轉倉預警橫幅
+    if is_abnormal:
+        alert_html = f'<div class="alert alert-warn">⚠️ <strong>異常籌碼預警：</strong>最新結算日 ({latest_settle}) CCASS 總持股單日變動 <strong>{ccass_daily_chg_pct:+.2f}%</strong>，可能涉及 ADS 轉倉、配股或大股東存倉。</div>'
+    else:
+        alert_html = f'<div class="alert alert-ok">✅ <strong>籌碼狀態正常：</strong>最新結算日 ({latest_settle}) CCASS 總持股單日變動 <strong>{ccass_daily_chg_pct:+.2f}%</strong>，無明顯跨市場轉倉異動。</div>'
+
+    # Plotly 雙軸互動圖表（綠升紅跌 + T+2 對齊）
     aligned_shares = align_ccass_to_trade_date(pivot_shares, price_df.index)
     cum_net_change = (aligned_shares - aligned_shares.iloc[0]) / 1e6
     common_dates = cum_net_change.index.intersection(price_df.index)
@@ -233,7 +253,7 @@ def build_ticker_section(ticker: str, ccass_df: pd.DataFrame, price_df: pd.DataF
             x=price_aligned.index,
             open=price_aligned["Open"], high=price_aligned["High"],
             low=price_aligned["Low"], close=price_aligned["Close"],
-            name="Price (OHLC)",
+            name="股價 (OHLC)",
             increasing_line_color="#26a69a", increasing_fillcolor="rgba(38, 166, 154, 0.7)",
             decreasing_line_color="#ef5350", decreasing_fillcolor="rgba(239, 83, 80, 0.7)",
             opacity=0.85,
@@ -242,18 +262,18 @@ def build_ticker_section(ticker: str, ccass_df: pd.DataFrame, price_df: pd.DataF
     )
 
     line_styles = {
-        "Foreign Custodians": {"color": "#29b6f6", "width": 2.5, "dash": "solid"},
-        "Foreign IBs":        {"color": "#ffa726", "width": 2.0, "dash": "dot"},
-        "Southbound":         {"color": "#ab47bc", "width": 2.5, "dash": "solid"},
+        "外資託管行": {"color": "#29b6f6", "width": 2.5, "dash": "solid"},
+        "外資投行":   {"color": "#ffa726", "width": 2.0, "dash": "dot"},
+        "北水(港股通)": {"color": "#ab47bc", "width": 2.5, "dash": "solid"},
     }
     for col, style in line_styles.items():
         if col in cum_net_change.columns:
             fig.add_trace(
                 go.Scatter(
                     x=cum_net_change.index, y=cum_net_change[col],
-                    mode="lines+markers", name=f"{col} Cum. Net Flow",
+                    mode="lines+markers", name=f"{col} 累計淨增減",
                     line=dict(color=style["color"], width=style["width"], dash=style["dash"]),
-                    marker=dict(size=5), hovertemplate="%{y:+.2f}M shares",
+                    marker=dict(size=5), hovertemplate="%{y:+.2f} 百萬股",
                 ),
                 secondary_y=True,
             )
@@ -266,21 +286,21 @@ def build_ticker_section(ticker: str, ccass_df: pd.DataFrame, price_df: pd.DataF
         height=540, margin=dict(l=40, r=40, t=40, b=40),
     )
     fig.update_xaxes(rangebreaks=[dict(bounds=["sat", "mon"])])
-    fig.update_yaxes(title_text="Price (HKD)", secondary_y=False, gridcolor="rgba(255,255,255,0.08)")
-    fig.update_yaxes(title_text="Cum. Net Flow (M Shares)", secondary_y=True, showgrid=False, zeroline=False)
+    fig.update_yaxes(title_text="股價 (HKD)", secondary_y=False, gridcolor="rgba(255,255,255,0.08)")
+    fig.update_yaxes(title_text="累計淨增減 (百萬股)", secondary_y=True, showgrid=False, zeroline=False)
 
     chart_html = fig.to_html(full_html=False, include_plotlyjs=False, config={"responsive": True})
 
-    # Summary Table
+    # 個股分類持股明細表
     summary_df = pd.DataFrame({
-        "Latest Holdings (M)": pivot_shares.iloc[-1] / 1e6,
-        "% of Issued": (pivot_shares.iloc[-1] / latest_issued) * 100,
-        "5D Net Chg (M)": diff_5d / 1e6,
-        "5D % Chg": (diff_5d / latest_issued) * 100,
-        f"{LOOKBACK_DAYS}D Net Chg (M)": diff_total / 1e6,
-        f"{LOOKBACK_DAYS}D % Chg": (diff_total / latest_issued) * 100,
+        "最新持股 (百萬股)": pivot_shares.iloc[-1] / 1e6,
+        "佔總股本 (%)": (pivot_shares.iloc[-1] / latest_issued) * 100,
+        "5日淨增減 (百萬股)": diff_5d / 1e6,
+        "5日佔比變動 (%)": (diff_5d / latest_issued) * 100,
+        f"近{LOOKBACK_DAYS}日淨增減 (百萬股)": diff_total / 1e6,
+        f"近{LOOKBACK_DAYS}日佔比變動 (%)": (diff_total / latest_issued) * 100,
     })
-    order = ["Foreign Custodians", "Foreign IBs", "Southbound", "Other Brokers / Retail", "CCASS Total"]
+    order = ["外資託管行", "外資投行", "北水(港股通)", "其他券商/散戶", "CCASS總持股"]
     summary_df = summary_df.reindex([c for c in order if c in summary_df.index]).round(2)
     table_html = summary_df.to_html(classes="data-table", border=0)
 
@@ -288,67 +308,139 @@ def build_ticker_section(ticker: str, ccass_df: pd.DataFrame, price_df: pd.DataF
         val = diff_5d.get(cat, 0) / 1e6
         pct = (diff_5d.get(cat, 0) / latest_issued) * 100
         cls = "pos" if val >= 0 else "neg"
-        return f'<div class="kpi-val {cls}">{val:+.2f}M</div><div class="kpi-sub">{pct:+.3f}% of issued</div>'
+        return f'<div class="kpi-val {cls}">{val:+.2f} M 股</div><div class="kpi-sub">{pct:+.3f}% 總股本</div>'
 
     price_cls = "pos" if price_chg_pct >= 0 else "neg"
-    display_style = "block" if is_active else "none"
-    tab_id = ticker.replace(".", "_")
+    tab_id = metrics["tab_id"]
 
-    return f"""
-    <div id="tab_{tab_id}" class="tab-content" style="display: {display_style};">
+    # display 樣式會在 main() 排序後動態注入
+    section_html = f"""
+    <div id="tab_{tab_id}" class="tab-content" style="display: {{DISPLAY_STYLE}};">
         {alert_html}
         <div class="kpi-grid">
-            <div class="kpi-card"><div class="kpi-title">Foreign Custodians (5D)</div>{fmt_kpi("Foreign Custodians")}</div>
-            <div class="kpi-card"><div class="kpi-title">Foreign IBs (5D)</div>{fmt_kpi("Foreign IBs")}</div>
-            <div class="kpi-card"><div class="kpi-title">Southbound Connect (5D)</div>{fmt_kpi("Southbound")}</div>
+            <div class="kpi-card"><div class="kpi-title">外資託管行 (5日淨變動)</div>{fmt_kpi("外資託管行")}</div>
+            <div class="kpi-card"><div class="kpi-title">外資投行 (5日淨變動)</div>{fmt_kpi("外資投行")}</div>
+            <div class="kpi-card"><div class="kpi-title">北水 港股通 (5日淨變動)</div>{fmt_kpi("北水(港股通)")}</div>
             <div class="kpi-card">
-                <div class="kpi-title">{ticker} Last Close</div>
+                <div class="kpi-title">{ticker} 最新收市價</div>
                 <div class="kpi-val {price_cls}">HK$ {latest_close:.2f}</div>
                 <div class="kpi-sub {price_cls}">{price_chg_pct:+.2f}%</div>
             </div>
         </div>
         <div class="panel">{chart_html}</div>
         <div class="panel">
-            <h3 style="margin-top:0;">Holdings & Flow Breakdown</h3>
+            <h3 style="margin-top:0;">📋 各類資金持股與變動明細</h3>
             {table_html}
         </div>
     </div>
     """
+    return section_html, metrics
+
+
+def build_master_summary_table(ranked_items: list[dict]) -> str:
+    rows_html = []
+    for rank, item in enumerate(ranked_items, start=1):
+        m = item["metrics"]
+        fc_cls = "pos" if m["fc_5d_pct"] >= 0 else "neg"
+        ib_cls = "pos" if m["ib_5d_pct"] >= 0 else "neg"
+        sb_cls = "pos" if m["sb_5d_pct"] >= 0 else "neg"
+        px_cls = "pos" if m["price_chg_pct"] >= 0 else "neg"
+        status_badge = (
+            f'<span class="badge badge-warn">⚠️ 異常 {m["ccass_daily_chg_pct"]:+.2f}%</span>'
+            if m["is_abnormal"]
+            else '<span class="badge badge-ok">正常</span>'
+        )
+        rows_html.append(f"""
+        <tr class="clickable-row" onclick="jumpToTab('{m['tab_id']}')">
+            <td>#{rank}</td>
+            <td><strong>{m['ticker']}</strong></td>
+            <td class="{fc_cls}"><strong>{m['fc_5d_pct']:+.3f}%</strong></td>
+            <td class="{fc_cls}">{m['fc_5d_m']:+.2f} M</td>
+            <td class="{ib_cls}">{m['ib_5d_pct']:+.3f}%</td>
+            <td class="{sb_cls}">{m['sb_5d_pct']:+.3f}%</td>
+            <td>HK$ {m['close']:.2f} <span class="{px_cls}">({m['price_chg_pct']:+.2f}%)</span></td>
+            <td>{status_badge}</td>
+        </tr>""")
+
+    return f"""
+    <div class="panel">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:8px;">
+            <h3 style="margin:0;">🏆 觀察清單總覽排名 — 按外資託管行 5 日淨增持 (% 總股本)</h3>
+            <span class="meta">點擊任意一列即可跳轉至個股圖表</span>
+        </div>
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>排名</th>
+                    <th>代號</th>
+                    <th>外資託管行 (5日%)</th>
+                    <th>外資託管行 (5日股數)</th>
+                    <th>外資投行 (5日%)</th>
+                    <th>北水港股通 (5日%)</th>
+                    <th>最新收市價</th>
+                    <th>CCASS 狀態</th>
+                </tr>
+            </thead>
+            <tbody>
+                {"".join(rows_html)}
+            </tbody>
+        </table>
+    </div>"""
+
 
 # ==========================================
-# 4. Main Pipeline -> index.html
+# 4. 主流程 -> 輸出 index.html
 # ==========================================
 def main():
-    tab_buttons = []
-    tab_sections = []
+    items = []
 
-    for idx, ticker in enumerate(WATCHLIST):
-        print(f"Processing {ticker}...")
+    for ticker in WATCHLIST:
+        print(f"正在處理 {ticker}...")
         price_df = load_hk_price_data(ticker, LOOKBACK_DAYS)
         if price_df.empty:
-            print(f"Skipping {ticker}: no price data.")
+            print(f"略過 {ticker}：無股價數據。")
             continue
 
         recent_days = price_df.index[-LOOKBACK_DAYS:]
         ccass_df = load_or_update_ccass_cache(ticker, recent_days)
         if ccass_df.empty:
-            print(f"Skipping {ticker}: no CCASS data.")
+            print(f"略過 {ticker}：無 CCASS 數據。")
             continue
 
-        is_active = len(tab_sections) == 0
-        tab_id = ticker.replace(".", "_")
+        section_html, metrics = build_ticker_section(ticker, ccass_df, price_df)
+        items.append({"html": section_html, "metrics": metrics})
+
+    if not items:
+        print("❌ 沒有可用的股票數據，無法生成儀表板。")
+        return
+
+    # 按外資託管行 5 日淨增持佔總股本比例 (%) 由高至低排序
+    items.sort(key=lambda x: x["metrics"]["fc_5d_pct"], reverse=True)
+
+    master_table_html = build_master_summary_table(items)
+    tab_buttons = []
+    tab_sections = []
+
+    for idx, item in enumerate(items):
+        is_active = idx == 0
+        m = item["metrics"]
         active_cls = "active" if is_active else ""
-        tab_buttons.append(f'<button class="tab-btn {active_cls}" onclick="openTab(\'{tab_id}\', this)">{ticker}</button>')
-        tab_sections.append(build_ticker_section(ticker, ccass_df, price_df, is_active))
+        display_style = "block" if is_active else "none"
+
+        tab_buttons.append(
+            f'<button id="btn_{m["tab_id"]}" class="tab-btn {active_cls}" '
+            f'onclick="openTab(\'{m["tab_id"]}\', this)">#{idx+1} {m["ticker"]}</button>'
+        )
+        tab_sections.append(item["html"].replace("{DISPLAY_STYLE}", display_style))
 
     hkt_now = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M HKT")
 
     full_html = f"""<!DOCTYPE html>
-<html lang="en">
+<html lang="zh-HK">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>HKEX CCASS Foreign vs. Southbound Flow Dashboard</title>
+    <title>港股 CCASS 外資與北水資金流向儀表板</title>
     <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
     <style>
         body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0d1117; color: #e6edf3; margin: 0; padding: 24px; }}
@@ -368,22 +460,29 @@ def main():
         .kpi-title {{ color: #8b949e; font-size: 0.85rem; margin-bottom: 8px; }}
         .kpi-val {{ font-size: 1.4rem; font-weight: 700; }}
         .kpi-sub {{ color: #8b949e; font-size: 0.85rem; margin-top: 4px; }}
-        .pos {{ color: #26a69a; }}
-        .neg {{ color: #ef5350; }}
+        .pos {{ color: #26a69a; }} /* 綠升 */
+        .neg {{ color: #ef5350; }} /* 紅跌 */
         .panel {{ background: #161b22; border: 1px solid #30363d; border-radius: 10px; padding: 16px; margin-bottom: 24px; overflow-x: auto; }}
         .data-table {{ width: 100%; border-collapse: collapse; font-size: 0.9rem; text-align: right; }}
         .data-table th, .data-table td {{ padding: 10px 12px; border-bottom: 1px solid #30363d; }}
-        .data-table th:first-child, .data-table td:first-child {{ text-align: left; }}
+        .data-table th:nth-child(1), .data-table td:nth-child(1),
+        .data-table th:nth-child(2), .data-table td:nth-child(2) {{ text-align: left; }}
         .data-table th {{ color: #8b949e; font-weight: 600; }}
+        .clickable-row {{ cursor: pointer; transition: background 0.15s; }}
+        .clickable-row:hover {{ background: rgba(88, 166, 255, 0.1); }}
+        .badge {{ padding: 3px 8px; border-radius: 12px; font-size: 0.8rem; font-weight: 600; }}
+        .badge-ok {{ background: rgba(38, 166, 154, 0.15); color: #80cbc4; }}
+        .badge-warn {{ background: rgba(255, 167, 38, 0.2); color: #ffcc80; }}
     </style>
 </head>
 <body>
     <div class="container">
         <header>
-            <h1>📊 HKEX CCASS Foreign vs. Southbound Flow Dashboard</h1>
-            <div class="meta">Updated: {hkt_now}</div>
+            <h1>📊 港股 CCASS 外資與北水資金流向儀表板</h1>
+            <div class="meta">最後更新：{hkt_now}</div>
         </header>
-        <div class="tabs">{"".join(tab_buttons)}</div>
+        {master_table_html}
+        <div id="ticker-tabs" class="tabs">{"".join(tab_buttons)}</div>
         {"".join(tab_sections)}
     </div>
     <script>
@@ -393,8 +492,16 @@ def main():
             const activeEl = document.getElementById('tab_' + tabId);
             activeEl.style.display = 'block';
             btn.classList.add('active');
-            // Trigger Plotly resize so hidden tabs render at full width
+            // 切換頁籤時強制 Plotly 重新計算寬度，避免隱藏圖表變形
             activeEl.querySelectorAll('.plotly-graph-div').forEach(plot => Plotly.Plots.resize(plot));
+        }}
+
+        function jumpToTab(tabId) {{
+            const btn = document.getElementById('btn_' + tabId);
+            if (btn) {{
+                openTab(tabId, btn);
+                document.getElementById('ticker-tabs').scrollIntoView({{ behavior: 'smooth', block: 'start' }});
+            }}
         }}
     </script>
 </body>
@@ -402,7 +509,7 @@ def main():
 
     with open(OUTPUT_HTML, "w", encoding="utf-8") as f:
         f.write(full_html)
-    print(f"✅ Generated {OUTPUT_HTML} successfully.")
+    print(f"✅ 已成功生成 {OUTPUT_HTML}（共 {len(items)} 隻股票完成排名）。")
 
 if __name__ == "__main__":
     main()

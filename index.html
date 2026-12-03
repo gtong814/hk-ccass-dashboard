@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>港股 CCASS 外資與北水資金流向儀表板</title>
+    <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0d1117; color: #e6edf3; margin: 0; padding: 24px; }
+        .container { max-width: 1280px; margin: 0 auto; }
+        header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 16px; border-bottom: 1px solid #30363d; padding-bottom: 12px; flex-wrap: wrap; gap: 8px; }
+        h1 { margin: 0; font-size: 1.45rem; }
+        .meta { color: #8b949e; font-size: 0.88rem; }
+        .tabs { display: flex; gap: 8px; margin-bottom: 20px; flex-wrap: wrap; }
+        .tab-btn { background: #161b22; color: #8b949e; border: 1px solid #30363d; padding: 8px 16px; border-radius: 8px; cursor: pointer; font-weight: 600; transition: 0.15s; }
+        .tab-btn:hover { color: #e6edf3; border-color: #58a6ff; }
+        .tab-btn.active { background: #1f6feb; color: #ffffff; border-color: #1f6feb; }
+        .alert { padding: 12px 16px; border-radius: 8px; margin-bottom: 20px; font-size: 0.92rem; }
+        .alert-ok { background: rgba(38, 166, 154, 0.15); border: 1px solid #26a69a; color: #80cbc4; }
+        .alert-warn { background: rgba(255, 167, 38, 0.15); border: 1px solid #ffa726; color: #ffcc80; }
+        .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 24px; }
+        .kpi-card { background: #161b22; border: 1px solid #30363d; border-radius: 10px; padding: 16px; }
+        .kpi-title { color: #8b949e; font-size: 0.85rem; margin-bottom: 8px; }
+        .kpi-val { font-size: 1.4rem; font-weight: 700; }
+        .kpi-sub { color: #8b949e; font-size: 0.85rem; margin-top: 4px; }
+        .pos { color: #26a69a; }
+        .neg { color: #ef5350; }
+        .panel { background: #161b22; border: 1px solid #30363d; border-radius: 10px; padding: 16px; margin-bottom: 24px; overflow-x: auto; }
+        .data-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; text-align: right; }
+        .data-table th, .data-table td { padding: 10px 12px; border-bottom: 1px solid #30363d; }
+        .data-table th:nth-child(1), .data-table td:nth-child(1),
+        .data-table th:nth-child(2), .data-table td:nth-child(2) { text-align: left; }
+        .data-table th { color: #8b949e; font-weight: 600; }
+        .clickable-row { cursor: pointer; transition: background 0.15s; }
+        .clickable-row:hover { background: rgba(88, 166, 255, 0.1); }
+        .badge { padding: 3px 8px; border-radius: 12px; font-size: 0.8rem; font-weight: 600; }
+        .badge-ok { background: rgba(38, 166, 154, 0.15); color: #80cbc4; }
+        .badge-warn { background: rgba(255, 167, 38, 0.2); color: #ffcc80; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>📊 港股 CCASS 外資與北水資金流向儀表板</h1>
+            <div class="meta">最後更新：2026-12-03 10:54 HKT</div>
+        </header>
+        
+    <div class="panel">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:8px;">
+            <h3 style="margin:0;">🏆 觀察清單總覽排名 — 按外資託管行 5 日淨增持 (% 總股本)</h3>
+            <span class="meta">點擊任意一列即可跳轉至個股圖表</span>
+        </div>
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>排名</th>
+                    <th>代號</th>
+                    <th>外資託管行 (5日%)</th>
+                    <th>外資託管行 (5日股數)</th>
+                    <th>外資投行 (5日%)</th>
+                    <th>北水港股通 (5日%)</th>
+                    <th>最新收市價</th>
+                    <th>CCASS 狀態</th>
+                </tr>
+            </thead>
+            <tbody>
+                
+        <tr class="clickable-row" onclick="jumpToTab('0700_HK')">
+            <td>#1</td>
+            <td><strong>0700.HK</strong></td>
+            <td class="pos"><strong>+0.090%</strong></td>
+            <td class="pos">+6.38 M</td>
+            <td class="neg">-0.070%</td>
+            <td class="pos">+0.010%</td>
+            <td>HK$ 341.00 <span class="neg">(-1.16%)</span></td>
+            <td><span class="badge badge-ok">正常</span></td>
+        </tr>
+        <tr class="clickable-row" onclick="jumpToTab('9988_HK')">
+            <td>#2</td>
+            <td><strong>9988.HK</strong></td>
+            <td class="neg"><strong>-0.088%</strong></td>
+            <td class="neg">-14.44 M</td>
+            <td class="pos">+0.043%</td>
+            <td class="pos">+0.097%</td>
+            <td>HK$ 85.35 <span class="neg">(-1.56%)</span></td>
+            <td><span class="badge badge-ok">正常</span></td>
+        </tr>
+        <tr class="clickable-row" onclick="jumpToTab('3690_HK')">
+            <td>#3</td>
+            <td><strong>3690.HK</strong></td>
+            <td class="neg"><strong>-0.462%</strong></td>
+            <td class="neg">-25.46 M</td>
+            <td class="neg">-0.022%</td>
+            <td class="pos">+0.461%</td>
+            <td>HK$ 64.80 <span class="neg">(-2.56%)</span></td>
+            <td><span class="badge badge-ok">正常</span></td>
+        </tr>
+            </tbody>
+        </table>
+    </div>
+        <div id="ticker-tabs" class="tabs"><button id="btn_0700_HK" class="tab-btn active" onclick="openTab('0700_HK', this)">#1 0700.HK</button><button id="btn_9988_HK" class="tab-btn " onclick="openTab('9988_HK', this)">#2 9988.HK</button><button id="btn_3690_HK" class="tab-btn " onclick="openTab('3690_HK', this)">#3 3690.HK</button></div>
+        
+    <div id="tab_0700_HK" class="tab-content" style="display: block;">
+        <div class="alert alert-ok">✅ <strong>籌碼狀態正常：</strong>最新結算日 (2026-12-02) CCASS 總持股單日變動 <strong>+0.00%</strong>，無明顯跨市場轉倉異動。</div>
+        <div class="kpi-grid">
+            <div class="kpi-card"><div class="kpi-title">外資託管行 (5日淨變動)</div><div class="kpi-val pos">+6.38 M 股</div><div class="kpi-sub">+0.090% 總股本</div></div>
+            <div class="kpi-card"><div class="kpi-title">外資投行 (5日淨變動)</div><div class="kpi-val neg">-4.92 M 股</div><div class="kpi-sub">-0.070% 總股本</div></div>
+            <div class="kpi-card"><div class="kpi-title">北水 港股通 (5日淨變動)</div><div class="kpi-val pos">+0.71 M 股</div><div class="kpi-sub">+0.010% 總股本</div></div>
+            <div class="kpi-card">
+                <div class="kpi-title">0700.HK 最新收市價</div>
+                <div class="kpi-val neg">HK$ 341.00</div>
+                <div class="kpi-sub neg">-1.16%</div>
+            </div>
+        </div>
+        <div class="panel"><div style="height:540px; width:100%;">                            <div id="59a3061e-304c-48e1-a423-bd16269fd767" class="plotly-graph-div" style="height:100%; width:100%;"></div>            <script>                window.PLOTLYENV=window.PLOTLYENV || {};                                if (document.getElementById("59a3061e-304c-48e1-a423-bd16269fd767")) {                    Plotly.newPlot(                        "59a3061e-304c-48e1-a423-bd16269fd767",                        [{"close":{"dtype":"f8","bdata":"AAAAoJkZeUAAAABgZuZ6QAAAAMDMPHpAAAAAYGYmekAAAADAzBx6QAAAAKCZmXlAAAAAwMzseEAAAACgmSl4QAAAAGBmZnhAAAAAAACAd0AAAADAzEx3QAAAAGBmxnVAAAAAAACAdUAAAAAAAIB1QAAAAKCZWXVAAAAAYGYWdUAAAAAAAFB1QAAAAAAAAHZAAAAAQDNzdkA="},"decreasing":{"fillcolor":"rgba(239, 83, 80, 0.7)","line":{"color":"#ef5350"}},"high":{"dtype":"f8","bdata":"AAAAQDMjeUAAAABAM\u002fN6QAAAAKCZyXpAAAAAYGbGekAAAABgZoZ6QAAAAAAA8HlAAAAAwMxceUAAAABAM7N4QAAAAKCZqXhAAAAAoJkpeEAAAAAAAKB3QAAAAAAA0HZAAAAAoJnZdUAAAACgmYl1QAAAAAAAEHZAAAAAAADAdUAAAADAzMx1QAAAAGBmFnZAAAAAwMx8dkA="},"increasing":{"fillcolor":"rgba(38, 166, 154, 0.7)","line":{"color":"#26a69a"}},"low":{"dtype":"f8","bdata":"AAAAoJl5eEAAAABAM6N5QAAAAEAzA3pAAAAAAAAAekAAAABgZvZ5QAAAAEAzY3lAAAAAwMy8eEAAAACgmRl4QAAAAEAzA3hAAAAAAACAd0AAAAAAACB3QAAAAAAAkHVAAAAAoJk5dUAAAAAAANB0QAAAAAAAQHVAAAAAAAAAdUAAAADAzBx1QAAAAKCZOXVAAAAAoJn5dUA="},"name":"\u80a1\u50f9 (OHLC)","opacity":0.85,"open":{"dtype":"f8","bdata":"AAAAwMzceEAAAADAzNx5QAAAAAAAUHpAAAAAQDOTekAAAAAAAHB6QAAAAEAz43lAAAAAAABAeUAAAAAAAJB4QAAAAKCZKXhAAAAAoJkpeEAAAAAAAGB3QAAAAMDMnHZAAAAAAABQdUAAAAAAAPB0QAAAAAAAAHZAAAAAwMw8dUAAAADAzIx1QAAAAAAAQHVAAAAAAABAdkA="},"x":["2026-11-04T00:00:00","2026-11-05T00:00:00","2026-11-06T00:00:00","2026-11-09T00:00:00","2026-11-10T00:00:00","2026-11-11T00:00:00","2026-11-12T00:00:00","2026-11-13T00:00:00","2026-11-16T00:00:00","2026-11-17T00:00:00","2026-11-18T00:00:00","2026-11-19T00:00:00","2026-11-20T00:00:00","2026-11-23T00:00:00","2026-11-24T00:00:00","2026-11-25T00:00:00","2026-11-26T00:00:00","2026-11-27T00:00:00","2026-11-30T00:00:00"],"type":"candlestick","xaxis":"x","yaxis":"y"},{"hovertemplate":"%{y:+.2f} \u767e\u842c\u80a1","line":{"color":"#29b6f6","dash":"solid","width":2.5},"marker":{"size":5},"mode":"lines+markers","name":"\u5916\u8cc7\u8a17\u7ba1\u884c \u7d2f\u8a08\u6de8\u589e\u6e1b","x":["2026-11-04T00:00:00","2026-11-05T00:00:00","2026-11-06T00:00:00","2026-11-09T00:00:00","2026-11-10T00:00:00","2026-11-11T00:00:00","2026-11-12T00:00:00","2026-11-13T00:00:00","2026-11-16T00:00:00","2026-11-17T00:00:00","2026-11-18T00:00:00","2026-11-19T00:00:00","2026-11-20T00:00:00","2026-11-23T00:00:00","2026-11-24T00:00:00","2026-11-25T00:00:00","2026-11-26T00:00:00","2026-11-27T00:00:00","2026-11-30T00:00:00"],"y":{"dtype":"f8","bdata":"AAAAAAAAAACFQgQcQvUiQHmUSnhCtyBAXMr5Yu\u002flJEBR2EXRAwswQKRuZ195GDBAG0gXm1YKMED2fThIiDIxQCIXnMHfuzBAPC6qRUSBKkC3KLNBJhkjQPsioS3nGiHAX7hzYaSnLMB5WKg1zfcxwAt9sIwNVSfAw0ZZv5n4L8ALC+4HPAgnwOli00ohmDDA3Xh3ZKwuJ8A="},"type":"scatter","xaxis":"x","yaxis":"y2"},{"hovertemplate":"%{y:+.2f} \u767e\u842c\u80a1","line":{"color":"#ffa726","dash":"dot","width":2.0},"marker":{"size":5},"mode":"lines+markers","name":"\u5916\u8cc7\u6295\u884c \u7d2f\u8a08\u6de8\u589e\u6e1b","x":["2026-11-04T00:00:00","2026-11-05T00:00:00","2026-11-06T00:00:00","2026-11-09T00:00:00","2026-11-10T00:00:00","2026-11-11T00:00:00","2026-11-12T00:00:00","2026-11-13T00:00:00","2026-11-16T00:00:00","2026-11-17T00:00:00","2026-11-18T00:00:00","2026-11-19T00:00:00","2026-11-20T00:00:00","2026-11-23T00:00:00","2026-11-24T00:00:00","2026-11-25T00:00:00","2026-11-26T00:00:00","2026-11-27T00:00:00","2026-11-30T00:00:00"],"y":{"dtype":"f8","bdata":"AAAAAAAAAAAPnZ53Y+EQQA1tADYgkhBALGaEtwehB0AJNq5\u002f1+fmP5F\u002fZhAf2OM\u002fg09z8iKT\u002fT8+ey5Tk6D8v3UAxF29ChDAJsYy\u002fRJBGMB6VWe1wG4QwLiswmaAuxHAEt4ehIAcAcDKVMGopE7AP6KakqzDySLAptb7jXb8FsCGAyFZwNQewKQYINEEShTAkQvO4O8nE8A="},"type":"scatter","xaxis":"x","yaxis":"y2"},{"hovertemplate":"%{y:+.2f} \u767e\u842c\u80a1","line":{"color":"#ab47bc","dash":"solid","width":2.5},"marker":{"size":5},"mode":"lines+markers","name":"\u5317\u6c34(\u6e2f\u80a1\u901a) \u7d2f\u8a08\u6de8\u589e\u6e1b","x":["2026-11-04T00:00:00","2026-11-05T00:00:00","2026-11-06T00:00:00","2026-11-09T00:00:00","2026-11-10T00:00:00","2026-11-11T00:00:00","2026-11-12T00:00:00","2026-11-13T00:00:00","2026-11-16T00:00:00","2026-11-17T00:00:00","2026-11-18T00:00:00","2026-11-19T00:00:00","2026-11-20T00:00:00","2026-11-23T00:00:00","2026-11-24T00:00:00","2026-11-25T00:00:00","2026-11-26T00:00:00","2026-11-27T00:00:00","2026-11-30T00:00:00"],"y":{"dtype":"f8","bdata":"AAAAAAAAAABMOPQWD\u002f8XwMdmR6rv3BDAP+Hs1jL5E8CVtU3xuNgZwLAbti3K3B7Aud+hKNB3H8CMnlvoSnQYwFRzucFQlxXAbm3heanY8r\u002fOjekJSzzyP5gUH5+QLShAOugSDr39LkDdzr7yINUvQA+1bRgFCTJAPE7RkVySMUDHLlG9NQAyQLEzhc5rrDFA\u002f5WVJqWgMEA="},"type":"scatter","xaxis":"x","yaxis":"y2"}],                        {"template":{"data":{"barpolar":[{"marker":{"line":{"color":"rgb(17,17,17)","width":0.5},"pattern":{"fillmode":"overlay","size":10,"solidity":0.2}},"type":"barpolar"}],"bar":[{"error_x":{"color":"#f2f5fa"},"error_y":{"color":"#f2f5fa"},"marker":{"line":{"color":"rgb(17,17,17)","width":0.5},"pattern":{"fillmode":"overlay","size":10,"solidity":0.2}},"type":"bar"}],"carpet":[{"aaxis":{"endlinecolor":"#A2B1C6","gridcolor":"#506784","linecolor":"#506784","minorgridcolor":"#506784","startlinecolor":"#A2B1C6"},"baxis":{"endlinecolor":"#A2B1C6","gridcolor":"#506784","linecolor":"#506784","minorgridcolor":"#506784","startlinecolor":"#A2B1C6"},"type":"carpet"}],"choropleth":[{"colorbar":{"outlinewidth":0,"ticks":""},"type":"choropleth"}],"contourcarpet":[{"colorbar":{"outlinewidth":0,"ticks":""},"type":"contourcarpet"}],"contour":[{"colorbar":{"outlinewidth":0,"ticks":""},"colorscale":[[0.0,"#0d0887"],[0.1111111111111111,"#46039f"],[0.2222222222222222,"#7201a8"],[0.3333333333333333,"#9c179e"],[0.4444444444444444,"#bd3786"],[0.5555555555555556,"#d8576b"],[0.6666666666666666,"#ed7953"],[0.7777777777777778,"#fb9f3a"],[0.8888888888888888,"#fdca26"],[1.0,"#f0f921"]],"type":"contour"}],"heatmap":[{"colorbar":{"outlinewidth":0,"ticks":""},"colorscale":[[0.0,"#0d0887"],[0.1111111111111111,"#46039f"],[0.2222222222222222,"#7201a8"],[0.3333333333333333,"#9c179e"],[0.4444444444444444,"#bd3786"],[0.5555555555555556,"#d8576b"],[0.6666666666666666,"#ed7953"],[0.7777777777777778,"#fb9f3a"],[0.8888888888888888,"#fdca26"],[1.0,"#f0f921"]],"type":"heatmap"}],"histogram2dcontour":[{"colorbar":{"outlinewidth":0,"ticks":""},"colorscale":[[0.0,"#0d0887"],[0.1111111111111111,"#46039f"],[0.2222222222222222,"#7201a8"],[0.3333333333333333,"#9c179e"],[0.4444444444444444,"#bd3786"],[0.5555555555555556,"#d8576b"],[0.6666666666666666,"#ed7953"],[0.7777777777777778,"#fb9f3a"],[0.8888888888888888,"#fdca26"],[1.0,"#f0f921"]],"type":"histogram2dcontour"}],"histogram2d":[{"colorbar":{"outlinewidth":0,"ticks":""},"colorscale":[[0.0,"#0d0887"],[0.1111111111111111,"#46039f"],[0.2222222222222222,"#7201a8"],[0.3333333333333333,"#9c179e"],[0.4444444444444444,"#bd3786"],[0.5555555555555556,"#d8576b"],[0.6666666666666666,"#ed7953"],[0.7777777777777778,"#fb9f3a"],[0.8888888888888888,"#fdca26"],[1.0,"#f0f921"]],"type":"histogram2d"}],"histogram":[{"marker":{"pattern":{"fillmode":"overlay","size":10,"solidity":0.2}},"type":"histogram"}],"mesh3d":[{"colorbar":{"outlinewidth":0,"ticks":""},"type":"mesh3d"}],"parcoords":[{"line":{"colorbar":{"outlinewidth":0,"ticks":""}},"type":"parcoords"}],"pie":[{"automargin":true,"type":"pie"}],"scatter3d":[{"line":{"colorbar":{"outlinewidth":0,"ticks":""}},"marker":{"colorbar":{"outlinewidth":0,"ticks":""}},"type":"scatter3d"}],"scattercarpet":[{"marker":{"colorbar":{"outlinewidth":0,"ticks":""}},"type":"scattercarpet"}],"scattergeo":[{"marker":{"colorbar":{"outlinewidth":0,"ticks":""}},"type":"scattergeo"}],"scattergl":[{"marker":{"line":{"color":"#283442"}},"type":"scattergl"}],"scattermap":[{"marker":{"colorbar":{"outlinewidth":0,"ticks":""}},"type":"scattermap"}],"scatterpolargl":[{"marker":{"colorbar":{"outlinewidth":0,"ticks":""}},"type":"scatterpolargl"}],"scatterpolar":[{"marker":{"colorbar":{"outlinewidth":0,"ticks":""}},"type":"scatterpolar"}],"scatter":[{"marker":{"line":{"color":"#283442"}},"type":"scatter"}],"scatterternary":[{"marker":{"colorbar":{"outlinewidth":0,"ticks":""}},"type":"scatterternary"}],"surface":[{"colorbar":{"outlinewidth":0,"ticks":""},"colorscale":[[0.0,"#0d0887"],[0.1111111111111111,"#46039f"],[0.2222222222222222,"#7201a8"],[0.3333333333333333,"#9c179e"],[0.4444444444444444,"#bd3786"],[0.5555555555555556,"#d8576b"],[0.6666666666666666,"#ed7953"],[0.7777777777777778,"#fb9f3a"],[0.8888888888888888,"#fdca26"],[1.0,"#f0f921"]],"type":"surface"}],"table":[{"cells":{"fill":{"color":"#506784"},"line":{"color":"rgb(17,17,17)"}},"header":{"fill":{"color":"#2a3f5f"},"line":{"color":"rgb(17,17,17)"}},"type":"table"}]},"layout":{"annotationdefaults":{"arrowcolor":"#f2f5fa","arrowhead":0,"arrowwidth":1},"autotypenumbers":"strict","coloraxis":{"colorbar":{"outlinewidth":0,"ticks":""}},"colorscale":{"diverging":[[0,"#8e0152"],[0.1,"#c51b7d"],[0.2,"#de77ae"],[0.3,"#f1b6da"],[0.4,"#fde0ef"],[0.5,"#f7f7f7"],[0.6,"#e6f5d0"],[0.7,"#b8e186"],[0.8,"#7fbc41"],[0.9,"#4d9221"],[1,"#276419"]],"sequential":[[0.0,"#0d0887"],[0.1111111111111111,"#46039f"],[0.2222222222222222,"#7201a8"],[0.3333333333333333,"#9c179e"],[0.4444444444444444,"#bd3786"],[0.5555555555555556,"#d8576b"],[0.6666666666666666,"#ed7953"],[0.7777777777777778,"#fb9f3a"],[0.8888888888888888,"#fdca26"],[1.0,"#f0f921"]],"sequentialminus":[[0.0,"#0d0887"],[0.1111111111111111,"#46039f"],[0.2222222222222222,"#7201a8"],[0.3333333333333333,"#9c179e"],[0.4444444444444444,"#bd3786"],[0.5555555555555556,"#d8576b"],[0.6666666666666666,"#ed7953"],[0.7777777777777778,"#fb9f3a"],[0.8888888888888888,"#fdca26"],[1.0,"#f0f921"]]},"colorway":["#636efa","#EF553B","#00cc96","#ab63fa","#FFA15A","#19d3f3","#FF6692","#B6E880","#FF97FF","#FECB52"],"font":{"color":"#f2f5fa"},"geo":{"bgcolor":"rgb(17,17,17)","lakecolor":"rgb(17,17,17)","landcolor":"rgb(17,17,17)","showlakes":true,"showland":true,"subunitcolor":"#506784"},"hoverlabel":{"align":"left"},"hovermode":"closest","paper_bgcolor":"rgb(17,17,17)","plot_bgcolor":"rgb(17,17,17)","polar":{"angularaxis":{"gridcolor":"#506784","linecolor":"#506784","ticks":""},"bgcolor":"rgb(17,17,17)","radialaxis":{"gridcolor":"#506784","linecolor":"#506784","ticks":""}},"scene":{"xaxis":{"backgroundcolor":"rgb(17,17,17)","gridcolor":"#506784","gridwidth":2,"linecolor":"#506784","showbackground":true,"ticks":"","zerolinecolor":"#C8D4E3"},"yaxis":{"backgroundcolor":"rgb(17,17,17)","gridcolor":"#506784","gridwidth":2,"linecolor":"#506784","showbackground":true,"ticks":"","zerolinecolor":"#C8D4E3"},"zaxis":{"backgroundcolor":"rgb(17,17,17)","gridcolor":"#506784","gridwidth":2,"linecolor":"#506784","showbackground":true,"ticks":"","zerolinecolor":"#C8D4E3"}},"shapedefaults":{"line":{"color":"#f2f5fa"}},"sliderdefaults":{"bgcolor":"#C8D4E3","bordercolor":"rgb(17,17,17)","borderwidth":1,"tickwidth":0},"ternary":{"aaxis":{"gridcolor":"#506784","linecolor":"#506784","ticks":""},"baxis":{"gridcolor":"#506784","linecolor":"#506784","ticks":""},"bgcolor":"rgb(17,17,17)","caxis":{"gridcolor":"#506784","linecolor":"#506784","ticks":""}},"title":{"x":0.05},"updatemenudefaults":{"bgcolor":"#506784","borderwidth":0},"xaxis":{"automargin":true,"gridcolor":"#283442","linecolor":"#506784","ticks":"","title":{"standoff":15},"zerolinecolor":"#283442","zerolinewidth":2},"yaxis":{"automargin":true,"gridcolor":"#283442","linecolor":"#506784","ticks":"","title":{"standoff":15},"zerolinecolor":"#283442","zerolinewidth":2}}},"xaxis":{"anchor":"y","domain":[0.0,0.94],"rangeslider":{"visible":false},"rangebreaks":[{"bounds":["sat","mon"]}]},"yaxis":{"anchor":"x","domain":[0.0,1.0],"title":{"text":"\u80a1\u50f9 (HKD)"},"gridcolor":"rgba(255,255,255,0.08)"},"yaxis2":{"anchor":"x","overlaying":"y","side":"right","title":{"text":"\u7d2f\u8a08\u6de8\u589e\u6e1b (\u767e\u842c\u80a1)"},"showgrid":false,"zeroline":false},"shapes":[{"line":{"color":"rgba(255,255,255,0.25)","dash":"dash","width":1},"type":"line","x0":0,"x1":1,"xref":"x domain","y0":0,"y1":0,"yref":"y2"}],"legend":{"orientation":"h","yanchor":"bottom","y":1.02,"xanchor":"right","x":1},"margin":{"l":40,"r":40,"t":40,"b":40},"paper_bgcolor":"#161b22","plot_bgcolor":"#161b22","hovermode":"x unified","height":540},                        {"responsive": true}                    )                };            </script>        </div></div>
+        <div class="panel">
+            <h3 style="margin-top:0;">📋 各類資金持股與變動明細</h3>
+            <table class="dataframe data-table">
+  <thead>
+    <tr style="text-align: right;">
+      <th></th>
+      <th>最新持股 (百萬股)</th>
+      <th>佔總股本 (%)</th>
+      <th>5日淨增減 (百萬股)</th>
+      <th>5日佔比變動 (%)</th>
+      <th>近20日淨增減 (百萬股)</th>
+      <th>近20日佔比變動 (%)</th>
+    </tr>
+    <tr>
+      <th>category</th>
+      <th></th>
+      <th></th>
+      <th></th>
+      <th></th>
+      <th></th>
+      <th></th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <th>外資託管行</th>
+      <td>3915.56</td>
+      <td>55.50</td>
+      <td>6.38</td>
+      <td>0.09</td>
+      <td>-11.59</td>
+      <td>-0.16</td>
+    </tr>
+    <tr>
+      <th>外資投行</th>
+      <td>1028.96</td>
+      <td>14.58</td>
+      <td>-4.92</td>
+      <td>-0.07</td>
+      <td>-4.79</td>
+      <td>-0.07</td>
+    </tr>
+    <tr>
+      <th>北水(港股通)</th>
+      <td>1110.50</td>
+      <td>15.74</td>
+      <td>0.71</td>
+      <td>0.01</td>
+      <td>16.63</td>
+      <td>0.24</td>
+    </tr>
+    <tr>
+      <th>其他券商/散戶</th>
+      <td>1000.40</td>
+      <td>14.18</td>
+      <td>-2.78</td>
+      <td>-0.04</td>
+      <td>1.01</td>
+      <td>0.01</td>
+    </tr>
+    <tr>
+      <th>CCASS總持股</th>
+      <td>7055.41</td>
+      <td>100.00</td>
+      <td>-0.61</td>
+      <td>-0.01</td>
+      <td>1.26</td>
+      <td>0.02</td>
+    </tr>
+  </tbody>
+</table>
+        </div>
+    </div>
+    
+    <div id="tab_9988_HK" class="tab-content" style="display: none;">
+        <div class="alert alert-ok">✅ <strong>籌碼狀態正常：</strong>最新結算日 (2026-12-02) CCASS 總持股單日變動 <strong>-0.00%</strong>，無明顯跨市場轉倉異動。</div>
+        <div class="kpi-grid">
+            <div class="kpi-card"><div class="kpi-title">外資託管行 (5日淨變動)</div><div class="kpi-val neg">-14.44 M 股</div><div class="kpi-sub">-0.088% 總股本</div></div>
+            <div class="kpi-card"><div class="kpi-title">外資投行 (5日淨變動)</div><div class="kpi-val pos">+7.13 M 股</div><div class="kpi-sub">+0.043% 總股本</div></div>
+            <div class="kpi-card"><div class="kpi-title">北水 港股通 (5日淨變動)</div><div class="kpi-val pos">+15.91 M 股</div><div class="kpi-sub">+0.097% 總股本</div></div>
+            <div class="kpi-card">
+                <div class="kpi-title">9988.HK 最新收市價</div>
+                <div class="kpi-val neg">HK$ 85.35</div>
+                <div class="kpi-sub neg">-1.56%</div>
+            </div>
+        </div>
+        <div class="panel"><div style="height:540px; width:100%;">                            <div id="6fb0355a-c60a-4ed4-9849-71c438b94bcd" class="plotly-graph-div" style="height:100%; width:100%;"></div>            <script>                window.PLOTLYENV=window.PLOTLYENV || {};                                if (document.getElementById("6fb0355a-c60a-4ed4-9849-71c438b94bcd")) {                    Plotly.newPlot(                        "6fb0355a-c60a-4ed4-9849-71c438b94bcd",                        [{"close":{"dtype":"f8","bdata":"AAAAYGYmWUAAAABgZkZbQAAAAKCZOVpAAAAAYGYmWkAAAABgZmZZQAAAAGBmJllAAAAAQDNzV0AAAABAM6NWQAAAAKCZiVZAAAAAwMxcVUAAAAAAAFBVQAAAAEAzI1RAAAAAYGbWVEAAAABAM8NUQAAAAMDMjFRAAAAAwMxMVEAAAAAAAKBUQAAAAEAzE1ZAAAAAAABAVkA="},"decreasing":{"fillcolor":"rgba(239, 83, 80, 0.7)","line":{"color":"#ef5350"}},"high":{"dtype":"f8","bdata":"AAAAQDMzWUAAAACgmVlbQAAAAAAAwFpAAAAAYGYGW0AAAADAzCxaQAAAAAAAYFlAAAAAQDPDWEAAAADAzJxXQAAAAGBmBldAAAAAwMwMVkAAAAAAAIBVQAAAAAAAoFRAAAAAwMwMVUAAAAAAAPBUQAAAAAAAsFVAAAAAYGY2VUAAAABgZkZVQAAAAAAAMFZAAAAAQDNTVkA="},"increasing":{"fillcolor":"rgba(38, 166, 154, 0.7)","line":{"color":"#26a69a"}},"low":{"dtype":"f8","bdata":"AAAAoJk5WEAAAAAAAMBZQAAAAKCZ+VlAAAAAAAAgWkAAAAAAACBZQAAAAGBmBllAAAAAAABQV0AAAABgZmZWQAAAAEAzc1ZAAAAAYGZGVUAAAAAAABBVQAAAAMDMDFRAAAAAwMw8VEAAAAAAAOBTQAAAAKCZaVRAAAAAwMw8VEAAAAAAAKBUQAAAAMDMrFRAAAAAwMxsVUA="},"name":"\u80a1\u50f9 (OHLC)","opacity":0.85,"open":{"dtype":"f8","bdata":"AAAAoJmpWEAAAADAzMxZQAAAAAAAQFpAAAAAwMzMWkAAAABgZgZaQAAAAGBmJllAAAAAoJmZWEAAAABgZlZXQAAAAEAzs1ZAAAAAwMzMVUAAAAAAAGBVQAAAAAAAkFRAAAAAQDNTVEAAAABgZjZUQAAAAGBmplVAAAAAoJmpVEAAAACgmelUQAAAAMDMrFRAAAAAQDMzVkA="},"x":["2026-11-04T00:00:00","2026-11-05T00:00:00","2026-11-06T00:00:00","2026-11-09T00:00:00","2026-11-10T00:00:00","2026-11-11T00:00:00","2026-11-12T00:00:00","2026-11-13T00:00:00","2026-11-16T00:00:00","2026-11-17T00:00:00","2026-11-18T00:00:00","2026-11-19T00:00:00","2026-11-20T00:00:00","2026-11-23T00:00:00","2026-11-24T00:00:00","2026-11-25T00:00:00","2026-11-26T00:00:00","2026-11-27T00:00:00","2026-11-30T00:00:00"],"type":"candlestick","xaxis":"x","yaxis":"y"},{"hovertemplate":"%{y:+.2f} \u767e\u842c\u80a1","line":{"color":"#29b6f6","dash":"solid","width":2.5},"marker":{"size":5},"mode":"lines+markers","name":"\u5916\u8cc7\u8a17\u7ba1\u884c \u7d2f\u8a08\u6de8\u589e\u6e1b","x":["2026-11-04T00:00:00","2026-11-05T00:00:00","2026-11-06T00:00:00","2026-11-09T00:00:00","2026-11-10T00:00:00","2026-11-11T00:00:00","2026-11-12T00:00:00","2026-11-13T00:00:00","2026-11-16T00:00:00","2026-11-17T00:00:00","2026-11-18T00:00:00","2026-11-19T00:00:00","2026-11-20T00:00:00","2026-11-23T00:00:00","2026-11-24T00:00:00","2026-11-25T00:00:00","2026-11-26T00:00:00","2026-11-27T00:00:00","2026-11-30T00:00:00"],"y":{"dtype":"f8","bdata":"AAAAAAAAAABCWmPQCfEVQDDw3Hu4HDHAZVQZxt1oQMAO9iaGBMSWQBEBh1Dl15ZAmfViKPdalkAqdF5jhziWQCEDeXbpxpZApmPOM3aalkA\u002fARQjm4SWQPbP04ABYZZAlrA2xo48lkDRXKeRdleWQEiLM4bpJJZA4BKAf2pVlkCfPZepCU2WQDpZar2vK5ZA7s7abbcdlkA="},"type":"scatter","xaxis":"x","yaxis":"y2"},{"hovertemplate":"%{y:+.2f} \u767e\u842c\u80a1","line":{"color":"#ffa726","dash":"dot","width":2.0},"marker":{"size":5},"mode":"lines+markers","name":"\u5916\u8cc7\u6295\u884c \u7d2f\u8a08\u6de8\u589e\u6e1b","x":["2026-11-04T00:00:00","2026-11-05T00:00:00","2026-11-06T00:00:00","2026-11-09T00:00:00","2026-11-10T00:00:00","2026-11-11T00:00:00","2026-11-12T00:00:00","2026-11-13T00:00:00","2026-11-16T00:00:00","2026-11-17T00:00:00","2026-11-18T00:00:00","2026-11-19T00:00:00","2026-11-20T00:00:00","2026-11-23T00:00:00","2026-11-24T00:00:00","2026-11-25T00:00:00","2026-11-26T00:00:00","2026-11-27T00:00:00","2026-11-30T00:00:00"],"y":{"dtype":"f8","bdata":"AAAAAAAAAAAO95Fbk+7kP9ldoKTAcipAt18+WTFQMkDle0YiNILiv+ELk6mCNTXAoYZvYd2gMMBbmfBL\u002fVQzwCr+74gKpTTAJxb4im6JOsD0qPi\u002fI5I5wAHg2LPnXkHAUYTU7eyfNcBiLxSwHVBLwCL\u002fzCA+NkzAxHx5AfZXU8DZWl8ktI1PwL7BFyZT403AXp1jQPa+R8A="},"type":"scatter","xaxis":"x","yaxis":"y2"},{"hovertemplate":"%{y:+.2f} \u767e\u842c\u80a1","line":{"color":"#ab47bc","dash":"solid","width":2.5},"marker":{"size":5},"mode":"lines+markers","name":"\u5317\u6c34(\u6e2f\u80a1\u901a) \u7d2f\u8a08\u6de8\u589e\u6e1b","x":["2026-11-04T00:00:00","2026-11-05T00:00:00","2026-11-06T00:00:00","2026-11-09T00:00:00","2026-11-10T00:00:00","2026-11-11T00:00:00","2026-11-12T00:00:00","2026-11-13T00:00:00","2026-11-16T00:00:00","2026-11-17T00:00:00","2026-11-18T00:00:00","2026-11-19T00:00:00","2026-11-20T00:00:00","2026-11-23T00:00:00","2026-11-24T00:00:00","2026-11-25T00:00:00","2026-11-26T00:00:00","2026-11-27T00:00:00","2026-11-30T00:00:00"],"y":{"dtype":"f8","bdata":"AAAAAAAAAAC2uwfovtwewH2zzY3pqQDAMPSI0XML3b\u002fM0eP3Ni0gQASQ2sTJFTNARuuoaoLIPkA4u7VMhusjQGy1h71QQAZAgLkWLUCzLsA7xapBmAsnwOKrHcU5LjHAqG3DKAgeI8BXlX1XBN8aQD9SRIZVzC1AzjP2JRsXJUA334juWSccQFad1QJ7pDVAWmjnNAugNkA="},"type":"scatter","xaxis":"x","yaxis":"y2"}],                        {"template":{"data":{"barpolar":[{"marker":{"line":{"color":"rgb(17,17,17)","width":0.5},"pattern":{"fillmode":"overlay","size":10,"solidity":0.2}},"type":"barpolar"}],"bar":[{"error_x":{"color":"#f2f5fa"},"error_y":{"color":"#f2f5fa"},"marker":{"line":{"color":"rgb(17,17,17)","width":0.5},"pattern":{"fillmode":"overlay","size":10,"solidity":0.2}},"type":"bar"}],"carpet":[{"aaxis":{"endlinecolor":"#A2B1C6","gridcolor":"#506784","linecolor":"#506784","minorgridcolor":"#506784","startlinecolor":"#A2B1C6"},"baxis":{"endlinecolor":"#A2B1C6","gridcolor":"#506784","linecolor":"#506784","minorgridcolor":"#506784","startlinecolor":"#A2B1C6"},"type":"carpet"}],"choropleth":[{"colorbar":{"outlinewidth":0,"ticks":""},"type":"choropleth"}],"contourcarpet":[{"colorbar":{"outlinewidth":0,"ticks":""},"type":"contourcarpet"}],"contour":[{"colorbar":{"outlinewidth":0,"ticks":""},"colorscale":[[0.0,"#0d0887"],[0.1111111111111111,"#46039f"],[0.2222222222222222,"#7201a8"],[0.3333333333333333,"#9c179e"],[0.4444444444444444,"#bd3786"],[0.5555555555555556,"#d8576b"],[0.6666666666666666,"#ed7953"],[0.7777777777777778,"#fb9f3a"],[0.8888888888888888,"#fdca26"],[1.0,"#f0f921"]],"type":"contour"}],"heatmap":[{"colorbar":{"outlinewidth":0,"ticks":""},"colorscale":[[0.0,"#0d0887"],[0.1111111111111111,"#46039f"],[0.2222222222222222,"#7201a8"],[0.3333333333333333,"#9c179e"],[0.4444444444444444,"#bd3786"],[0.5555555555555556,"#d8576b"],[0.6666666666666666,"#ed7953"],[0.7777777777777778,"#fb9f3a"],[0.8888888888888888,"#fdca26"],[1.0,"#f0f921"]],"type":"heatmap"}],"histogram2dcontour":[{"colorbar":{"outlinewidth":0,"ticks":""},"colorscale":[[0.0,"#0d0887"],[0.1111111111111111,"#46039f"],[0.2222222222222222,"#7201a8"],[0.3333333333333333,"#9c179e"],[0.4444444444444444,"#bd3786"],[0.5555555555555556,"#d8576b"],[0.6666666666666666,"#ed7953"],[0.7777777777777778,"#fb9f3a"],[0.8888888888888888,"#fdca26"],[1.0,"#f0f921"]],"type":"histogram2dcontour"}],"histogram2d":[{"colorbar":{"outlinewidth":0,"ticks":""},"colorscale":[[0.0,"#0d0887"],[0.1111111111111111,"#46039f"],[0.2222222222222222,"#7201a8"],[0.3333333333333333,"#9c179e"],[0.4444444444444444,"#bd3786"],[0.5555555555555556,"#d8576b"],[0.6666666666666666,"#ed7953"],[0.7777777777777778,"#fb9f3a"],[0.8888888888888888,"#fdca26"],[1.0,"#f0f921"]],"type":"histogram2d"}],"histogram":[{"marker":{"pattern":{"fillmode":"overlay","size":10,"solidity":0.2}},"type":"histogram"}],"mesh3d":[{"colorbar":{"outlinewidth":0,"ticks":""},"type":"mesh3d"}],"parcoords":[{"line":{"colorbar":{"outlinewidth":0,"ticks":""}},"type":"parcoords"}],"pie":[{"automargin":true,"type":"pie"}],"scatter3d":[{"line":{"colorbar":{"outlinewidth":0,"ticks":""}},"marker":{"colorbar":{"outlinewidth":0,"ticks":""}},"type":"scatter3d"}],"scattercarpet":[{"marker":{"colorbar":{"outlinewidth":0,"ticks":""}},"type":"scattercarpet"}],"scattergeo":[{"marker":{"colorbar":{"outlinewidth":0,"ticks":""}},"type":"scattergeo"}],"scattergl":[{"marker":{"line":{"color":"#283442"}},"type":"scattergl"}],"scattermap":[{"marker":{"colorbar":{"outlinewidth":0,"ticks":""}},"type":"scattermap"}],"scatterpolargl":[{"marker":{"colorbar":{"outlinewidth":0,"ticks":""}},"type":"scatterpolargl"}],"scatterpolar":[{"marker":{"colorbar":{"outlinewidth":0,"ticks":""}},"type":"scatterpolar"}],"scatter":[{"marker":{"line":{"color":"#283442"}},"type":"scatter"}],"scatterternary":[{"marker":{"colorbar":{"outlinewidth":0,"ticks":""}},"type":"scatterternary"}],"surface":[{"colorbar":{"outlinewidth":0,"ticks":""},"colorscale":[[0.0,"#0d0887"],[0.1111111111111111,"#46039f"],[0.2222222222222222,"#7201a8"],[0.3333333333333333,"#9c179e"],[0.4444444444444444,"#bd3786"],[0.5555555555555556,"#d8576b"],[0.6666666666666666,"#ed7953"],[0.7777777777777778,"#fb9f3a"],[0.8888888888888888,"#fdca26"],[1.0,"#f0f921"]],"type":"surface"}],"table":[{"cells":{"fill":{"color":"#506784"},"line":{"color":"rgb(17,17,17)"}},"header":{"fill":{"color":"#2a3f5f"},"line":{"color":"rgb(17,17,17)"}},"type":"table"}]},"layout":{"annotationdefaults":{"arrowcolor":"#f2f5fa","arrowhead":0,"arrowwidth":1},"autotypenumbers":"strict","coloraxis":{"colorbar":{"outlinewidth":0,"ticks":""}},"colorscale":{"diverging":[[0,"#8e0152"],[0.1,"#c51b7d"],[0.2,"#de77ae"],[0.3,"#f1b6da"],[0.4,"#fde0ef"],[0.5,"#f7f7f7"],[0.6,"#e6f5d0"],[0.7,"#b8e186"],[0.8,"#7fbc41"],[0.9,"#4d9221"],[1,"#276419"]],"sequential":[[0.0,"#0d0887"],[0.1111111111111111,"#46039f"],[0.2222222222222222,"#7201a8"],[0.3333333333333333,"#9c179e"],[0.4444444444444444,"#bd3786"],[0.5555555555555556,"#d8576b"],[0.6666666666666666,"#ed7953"],[0.7777777777777778,"#fb9f3a"],[0.8888888888888888,"#fdca26"],[1.0,"#f0f921"]],"sequentialminus":[[0.0,"#0d0887"],[0.1111111111111111,"#46039f"],[0.2222222222222222,"#7201a8"],[0.3333333333333333,"#9c179e"],[0.4444444444444444,"#bd3786"],[0.5555555555555556,"#d8576b"],[0.6666666666666666,"#ed7953"],[0.7777777777777778,"#fb9f3a"],[0.8888888888888888,"#fdca26"],[1.0,"#f0f921"]]},"colorway":["#636efa","#EF553B","#00cc96","#ab63fa","#FFA15A","#19d3f3","#FF6692","#B6E880","#FF97FF","#FECB52"],"font":{"color":"#f2f5fa"},"geo":{"bgcolor":"rgb(17,17,17)","lakecolor":"rgb(17,17,17)","landcolor":"rgb(17,17,17)","showlakes":true,"showland":true,"subunitcolor":"#506784"},"hoverlabel":{"align":"left"},"hovermode":"closest","paper_bgcolor":"rgb(17,17,17)","plot_bgcolor":"rgb(17,17,17)","polar":{"angularaxis":{"gridcolor":"#506784","linecolor":"#506784","ticks":""},"bgcolor":"rgb(17,17,17)","radialaxis":{"gridcolor":"#506784","linecolor":"#506784","ticks":""}},"scene":{"xaxis":{"backgroundcolor":"rgb(17,17,17)","gridcolor":"#506784","gridwidth":2,"linecolor":"#506784","showbackground":true,"ticks":"","zerolinecolor":"#C8D4E3"},"yaxis":{"backgroundcolor":"rgb(17,17,17)","gridcolor":"#506784","gridwidth":2,"linecolor":"#506784","showbackground":true,"ticks":"","zerolinecolor":"#C8D4E3"},"zaxis":{"backgroundcolor":"rgb(17,17,17)","gridcolor":"#506784","gridwidth":2,"linecolor":"#506784","showbackground":true,"ticks":"","zerolinecolor":"#C8D4E3"}},"shapedefaults":{"line":{"color":"#f2f5fa"}},"sliderdefaults":{"bgcolor":"#C8D4E3","bordercolor":"rgb(17,17,17)","borderwidth":1,"tickwidth":0},"ternary":{"aaxis":{"gridcolor":"#506784","linecolor":"#506784","ticks":""},"baxis":{"gridcolor":"#506784","linecolor":"#506784","ticks":""},"bgcolor":"rgb(17,17,17)","caxis":{"gridcolor":"#506784","linecolor":"#506784","ticks":""}},"title":{"x":0.05},"updatemenudefaults":{"bgcolor":"#506784","borderwidth":0},"xaxis":{"automargin":true,"gridcolor":"#283442","linecolor":"#506784","ticks":"","title":{"standoff":15},"zerolinecolor":"#283442","zerolinewidth":2},"yaxis":{"automargin":true,"gridcolor":"#283442","linecolor":"#506784","ticks":"","title":{"standoff":15},"zerolinecolor":"#283442","zerolinewidth":2}}},"xaxis":{"anchor":"y","domain":[0.0,0.94],"rangeslider":{"visible":false},"rangebreaks":[{"bounds":["sat","mon"]}]},"yaxis":{"anchor":"x","domain":[0.0,1.0],"title":{"text":"\u80a1\u50f9 (HKD)"},"gridcolor":"rgba(255,255,255,0.08)"},"yaxis2":{"anchor":"x","overlaying":"y","side":"right","title":{"text":"\u7d2f\u8a08\u6de8\u589e\u6e1b (\u767e\u842c\u80a1)"},"showgrid":false,"zeroline":false},"shapes":[{"line":{"color":"rgba(255,255,255,0.25)","dash":"dash","width":1},"type":"line","x0":0,"x1":1,"xref":"x domain","y0":0,"y1":0,"yref":"y2"}],"legend":{"orientation":"h","yanchor":"bottom","y":1.02,"xanchor":"right","x":1},"margin":{"l":40,"r":40,"t":40,"b":40},"paper_bgcolor":"#161b22","plot_bgcolor":"#161b22","hovermode":"x unified","height":540},                        {"responsive": true}                    )                };            </script>        </div></div>
+        <div class="panel">
+            <h3 style="margin-top:0;">📋 各類資金持股與變動明細</h3>
+            <table class="dataframe data-table">
+  <thead>
+    <tr style="text-align: right;">
+      <th></th>
+      <th>最新持股 (百萬股)</th>
+      <th>佔總股本 (%)</th>
+      <th>5日淨增減 (百萬股)</th>
+      <th>5日佔比變動 (%)</th>
+      <th>近20日淨增減 (百萬股)</th>
+      <th>近20日佔比變動 (%)</th>
+    </tr>
+    <tr>
+      <th>category</th>
+      <th></th>
+      <th></th>
+      <th></th>
+      <th></th>
+      <th></th>
+      <th></th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <th>外資託管行</th>
+      <td>11404.53</td>
+      <td>69.23</td>
+      <td>-14.44</td>
+      <td>-0.09</td>
+      <td>1415.43</td>
+      <td>8.59</td>
+    </tr>
+    <tr>
+      <th>外資投行</th>
+      <td>880.10</td>
+      <td>5.34</td>
+      <td>7.13</td>
+      <td>0.04</td>
+      <td>-47.49</td>
+      <td>-0.29</td>
+    </tr>
+    <tr>
+      <th>北水(港股通)</th>
+      <td>1951.53</td>
+      <td>11.85</td>
+      <td>15.91</td>
+      <td>0.10</td>
+      <td>22.63</td>
+      <td>0.14</td>
+    </tr>
+    <tr>
+      <th>其他券商/散戶</th>
+      <td>2236.51</td>
+      <td>13.58</td>
+      <td>-9.02</td>
+      <td>-0.05</td>
+      <td>112.78</td>
+      <td>0.68</td>
+    </tr>
+    <tr>
+      <th>CCASS總持股</th>
+      <td>16472.67</td>
+      <td>100.00</td>
+      <td>-0.41</td>
+      <td>-0.00</td>
+      <td>1503.34</td>
+      <td>9.13</td>
+    </tr>
+  </tbody>
+</table>
+        </div>
+    </div>
+    
+    <div id="tab_3690_HK" class="tab-content" style="display: none;">
+        <div class="alert alert-ok">✅ <strong>籌碼狀態正常：</strong>最新結算日 (2026-12-02) CCASS 總持股單日變動 <strong>-0.00%</strong>，無明顯跨市場轉倉異動。</div>
+        <div class="kpi-grid">
+            <div class="kpi-card"><div class="kpi-title">外資託管行 (5日淨變動)</div><div class="kpi-val neg">-25.46 M 股</div><div class="kpi-sub">-0.462% 總股本</div></div>
+            <div class="kpi-card"><div class="kpi-title">外資投行 (5日淨變動)</div><div class="kpi-val neg">-1.23 M 股</div><div class="kpi-sub">-0.022% 總股本</div></div>
+            <div class="kpi-card"><div class="kpi-title">北水 港股通 (5日淨變動)</div><div class="kpi-val pos">+25.43 M 股</div><div class="kpi-sub">+0.461% 總股本</div></div>
+            <div class="kpi-card">
+                <div class="kpi-title">3690.HK 最新收市價</div>
+                <div class="kpi-val neg">HK$ 64.80</div>
+                <div class="kpi-sub neg">-2.56%</div>
+            </div>
+        </div>
+        <div class="panel"><div style="height:540px; width:100%;">                            <div id="1825cbcb-a4fa-4463-9caa-6c34e5548926" class="plotly-graph-div" style="height:100%; width:100%;"></div>            <script>                window.PLOTLYENV=window.PLOTLYENV || {};                                if (document.getElementById("1825cbcb-a4fa-4463-9caa-6c34e5548926")) {                    Plotly.newPlot(                        "1825cbcb-a4fa-4463-9caa-6c34e5548926",                        [{"close":{"dtype":"f8","bdata":"AAAAwMzMUkAAAABAMxNUQAAAAKCZGVRAAAAAoJnJUkAAAAAAAOBSQAAAAGBmNlJAAAAAYGYGUkAAAABAM3NRQAAAAEAz41FAAAAAAACgUUAAAACgmYlRQAAAAEAz41BAAAAAAACgUEAAAACgmZlQQAAAAMDMDFBAAAAAoJm5TkAAAACgmVlPQAAAAGBm9lBAAAAAQDNDUUA="},"decreasing":{"fillcolor":"rgba(239, 83, 80, 0.7)","line":{"color":"#ef5350"}},"high":{"dtype":"f8","bdata":"AAAAwMzMUkAAAACgmZlUQAAAAAAAwFRAAAAAoJl5VEAAAACgmVlTQAAAAMDMrFJAAAAAoJlZUkAAAACgmSlSQAAAAGBmNlJAAAAAYGb2UUAAAADAzDxSQAAAAEAzY1FAAAAAQDPzUEAAAABAM8NQQAAAAMDMDFFAAAAAAACQUEAAAACgmTlQQAAAAEAzI1FAAAAAoJl5UUA="},"increasing":{"fillcolor":"rgba(38, 166, 154, 0.7)","line":{"color":"#26a69a"}},"low":{"dtype":"f8","bdata":"AAAAwMw8UkAAAAAAAEBTQAAAAAAAgFNAAAAAAACwUkAAAACgmdlSQAAAAEAzE1JAAAAAAADAUUAAAACgmWlRQAAAAEAzs1FAAAAAAABQUUAAAABgZnZRQAAAAKCZuVBAAAAAYGaGUEAAAAAAAIBPQAAAAMDM7E9AAAAAYGaGTkAAAABAM1NPQAAAAMDMbE9AAAAAwMzcUEA="},"name":"\u80a1\u50f9 (OHLC)","opacity":0.85,"open":{"dtype":"f8","bdata":"AAAAYGZmUkAAAAAAAGBTQAAAAGBmhlNAAAAAoJkpVEAAAABgZuZSQAAAAMDMrFJAAAAAwMwMUkAAAADAzMxRQAAAAMDMvFFAAAAAAADAUUAAAAAAAKBRQAAAAEAzY1FAAAAAYGamUEAAAADAzHxQQAAAAAAAwFBAAAAAYGbmT0AAAABAM5NPQAAAAAAAgE9AAAAAAABgUUA="},"x":["2026-11-04T00:00:00","2026-11-05T00:00:00","2026-11-06T00:00:00","2026-11-09T00:00:00","2026-11-10T00:00:00","2026-11-11T00:00:00","2026-11-12T00:00:00","2026-11-13T00:00:00","2026-11-16T00:00:00","2026-11-17T00:00:00","2026-11-18T00:00:00","2026-11-19T00:00:00","2026-11-20T00:00:00","2026-11-23T00:00:00","2026-11-24T00:00:00","2026-11-25T00:00:00","2026-11-26T00:00:00","2026-11-27T00:00:00","2026-11-30T00:00:00"],"type":"candlestick","xaxis":"x","yaxis":"y"},{"hovertemplate":"%{y:+.2f} \u767e\u842c\u80a1","line":{"color":"#29b6f6","dash":"solid","width":2.5},"marker":{"size":5},"mode":"lines+markers","name":"\u5916\u8cc7\u8a17\u7ba1\u884c \u7d2f\u8a08\u6de8\u589e\u6e1b","x":["2026-11-04T00:00:00","2026-11-05T00:00:00","2026-11-06T00:00:00","2026-11-09T00:00:00","2026-11-10T00:00:00","2026-11-11T00:00:00","2026-11-12T00:00:00","2026-11-13T00:00:00","2026-11-16T00:00:00","2026-11-17T00:00:00","2026-11-18T00:00:00","2026-11-19T00:00:00","2026-11-20T00:00:00","2026-11-23T00:00:00","2026-11-24T00:00:00","2026-11-25T00:00:00","2026-11-26T00:00:00","2026-11-27T00:00:00","2026-11-30T00:00:00"],"y":{"dtype":"f8","bdata":"AAAAAAAAAABvLCgMyrTwv4KRlzWxwADAWrvtQnMNIMCI9rGC34YLwEyln3B26\u002fW\u002fQuvhy0SBK8APDCB8KFkwwNPB+j+H+THAtK1mnfERNMDmJJS+EP43wNmxEYjXFUXADoP5K2SKQMDn4m97goxHwFfRH5p5QknAKzOl9bdSU8Bens4VpXNTwA9iZwqdXFTAGqVL\u002f5IjUsA="},"type":"scatter","xaxis":"x","yaxis":"y2"},{"hovertemplate":"%{y:+.2f} \u767e\u842c\u80a1","line":{"color":"#ffa726","dash":"dot","width":2.0},"marker":{"size":5},"mode":"lines+markers","name":"\u5916\u8cc7\u6295\u884c \u7d2f\u8a08\u6de8\u589e\u6e1b","x":["2026-11-04T00:00:00","2026-11-05T00:00:00","2026-11-06T00:00:00","2026-11-09T00:00:00","2026-11-10T00:00:00","2026-11-11T00:00:00","2026-11-12T00:00:00","2026-11-13T00:00:00","2026-11-16T00:00:00","2026-11-17T00:00:00","2026-11-18T00:00:00","2026-11-19T00:00:00","2026-11-20T00:00:00","2026-11-23T00:00:00","2026-11-24T00:00:00","2026-11-25T00:00:00","2026-11-26T00:00:00","2026-11-27T00:00:00","2026-11-30T00:00:00"],"y":{"dtype":"f8","bdata":"AAAAAAAAAAAeF9UiopglQNAOuK6YsRRAOngmNEmcEMBHj9\u002fb9LcewDDUYYVbPhPAmntI+N7fEkCeeTnsvmPdP6yrArUYjBlAkNjuHqA7DUDvAbovZ3YiQDWYhuEjEhFAFqdaC7OwEUCdobjjTQ4WQLcMOEvJ0hDAQSlauReIFUBYHqSnyHESQN\u002fF+3H7VSRAEr73N2gfEUA="},"type":"scatter","xaxis":"x","yaxis":"y2"},{"hovertemplate":"%{y:+.2f} \u767e\u842c\u80a1","line":{"color":"#ab47bc","dash":"solid","width":2.5},"marker":{"size":5},"mode":"lines+markers","name":"\u5317\u6c34(\u6e2f\u80a1\u901a) \u7d2f\u8a08\u6de8\u589e\u6e1b","x":["2026-11-04T00:00:00","2026-11-05T00:00:00","2026-11-06T00:00:00","2026-11-09T00:00:00","2026-11-10T00:00:00","2026-11-11T00:00:00","2026-11-12T00:00:00","2026-11-13T00:00:00","2026-11-16T00:00:00","2026-11-17T00:00:00","2026-11-18T00:00:00","2026-11-19T00:00:00","2026-11-20T00:00:00","2026-11-23T00:00:00","2026-11-24T00:00:00","2026-11-25T00:00:00","2026-11-26T00:00:00","2026-11-27T00:00:00","2026-11-30T00:00:00"],"y":{"dtype":"f8","bdata":"AAAAAAAAAACqYFRSJ\u002fAjwA+5GW7A5\u002f6\u002f0a5Cyk9qF0ATfNP02fEUQOS8\u002f48TviBAPYIbKVuMLEB+GvfmN4A1QLu1TIbjFTZA1SZO7nf4OkAw9fOmInVAQMmQY+sZQEVA2ZYBZykvRUDNAYI5ehBMQKg2OBH9ylBAbAVNS6wYU0Ah5pKq7QpQQEiHhzB+31FASBgGLLljVEA="},"type":"scatter","xaxis":"x","yaxis":"y2"}],                        {"template":{"data":{"barpolar":[{"marker":{"line":{"color":"rgb(17,17,17)","width":0.5},"pattern":{"fillmode":"overlay","size":10,"solidity":0.2}},"type":"barpolar"}],"bar":[{"error_x":{"color":"#f2f5fa"},"error_y":{"color":"#f2f5fa"},"marker":{"line":{"color":"rgb(17,17,17)","width":0.5},"pattern":{"fillmode":"overlay","size":10,"solidity":0.2}},"type":"bar"}],"carpet":[{"aaxis":{"endlinecolor":"#A2B1C6","gridcolor":"#506784","linecolor":"#506784","minorgridcolor":"#506784","startlinecolor":"#A2B1C6"},"baxis":{"endlinecolor":"#A2B1C6","gridcolor":"#506784","linecolor":"#506784","minorgridcolor":"#506784","startlinecolor":"#A2B1C6"},"type":"carpet"}],"choropleth":[{"colorbar":{"outlinewidth":0,"ticks":""},"type":"choropleth"}],"contourcarpet":[{"colorbar":{"outlinewidth":0,"ticks":""},"type":"contourcarpet"}],"contour":[{"colorbar":{"outlinewidth":0,"ticks":""},"colorscale":[[0.0,"#0d0887"],[0.1111111111111111,"#46039f"],[0.2222222222222222,"#7201a8"],[0.3333333333333333,"#9c179e"],[0.4444444444444444,"#bd3786"],[0.5555555555555556,"#d8576b"],[0.6666666666666666,"#ed7953"],[0.7777777777777778,"#fb9f3a"],[0.8888888888888888,"#fdca26"],[1.0,"#f0f921"]],"type":"contour"}],"heatmap":[{"colorbar":{"outlinewidth":0,"ticks":""},"colorscale":[[0.0,"#0d0887"],[0.1111111111111111,"#46039f"],[0.2222222222222222,"#7201a8"],[0.3333333333333333,"#9c179e"],[0.4444444444444444,"#bd3786"],[0.5555555555555556,"#d8576b"],[0.6666666666666666,"#ed7953"],[0.7777777777777778,"#fb9f3a"],[0.8888888888888888,"#fdca26"],[1.0,"#f0f921"]],"type":"heatmap"}],"histogram2dcontour":[{"colorbar":{"outlinewidth":0,"ticks":""},"colorscale":[[0.0,"#0d0887"],[0.1111111111111111,"#46039f"],[0.2222222222222222,"#7201a8"],[0.3333333333333333,"#9c179e"],[0.4444444444444444,"#bd3786"],[0.5555555555555556,"#d8576b"],[0.6666666666666666,"#ed7953"],[0.7777777777777778,"#fb9f3a"],[0.8888888888888888,"#fdca26"],[1.0,"#f0f921"]],"type":"histogram2dcontour"}],"histogram2d":[{"colorbar":{"outlinewidth":0,"ticks":""},"colorscale":[[0.0,"#0d0887"],[0.1111111111111111,"#46039f"],[0.2222222222222222,"#7201a8"],[0.3333333333333333,"#9c179e"],[0.4444444444444444,"#bd3786"],[0.5555555555555556,"#d8576b"],[0.6666666666666666,"#ed7953"],[0.7777777777777778,"#fb9f3a"],[0.8888888888888888,"#fdca26"],[1.0,"#f0f921"]],"type":"histogram2d"}],"histogram":[{"marker":{"pattern":{"fillmode":"overlay","size":10,"solidity":0.2}},"type":"histogram"}],"mesh3d":[{"colorbar":{"outlinewidth":0,"ticks":""},"type":"mesh3d"}],"parcoords":[{"line":{"colorbar":{"outlinewidth":0,"ticks":""}},"type":"parcoords"}],"pie":[{"automargin":true,"type":"pie"}],"scatter3d":[{"line":{"colorbar":{"outlinewidth":0,"ticks":""}},"marker":{"colorbar":{"outlinewidth":0,"ticks":""}},"type":"scatter3d"}],"scattercarpet":[{"marker":{"colorbar":{"outlinewidth":0,"ticks":""}},"type":"scattercarpet"}],"scattergeo":[{"marker":{"colorbar":{"outlinewidth":0,"ticks":""}},"type":"scattergeo"}],"scattergl":[{"marker":{"line":{"color":"#283442"}},"type":"scattergl"}],"scattermap":[{"marker":{"colorbar":{"outlinewidth":0,"ticks":""}},"type":"scattermap"}],"scatterpolargl":[{"marker":{"colorbar":{"outlinewidth":0,"ticks":""}},"type":"scatterpolargl"}],"scatterpolar":[{"marker":{"colorbar":{"outlinewidth":0,"ticks":""}},"type":"scatterpolar"}],"scatter":[{"marker":{"line":{"color":"#283442"}},"type":"scatter"}],"scatterternary":[{"marker":{"colorbar":{"outlinewidth":0,"ticks":""}},"type":"scatterternary"}],"surface":[{"colorbar":{"outlinewidth":0,"ticks":""},"colorscale":[[0.0,"#0d0887"],[0.1111111111111111,"#46039f"],[0.2222222222222222,"#7201a8"],[0.3333333333333333,"#9c179e"],[0.4444444444444444,"#bd3786"],[0.5555555555555556,"#d8576b"],[0.6666666666666666,"#ed7953"],[0.7777777777777778,"#fb9f3a"],[0.8888888888888888,"#fdca26"],[1.0,"#f0f921"]],"type":"surface"}],"table":[{"cells":{"fill":{"color":"#506784"},"line":{"color":"rgb(17,17,17)"}},"header":{"fill":{"color":"#2a3f5f"},"line":{"color":"rgb(17,17,17)"}},"type":"table"}]},"layout":{"annotationdefaults":{"arrowcolor":"#f2f5fa","arrowhead":0,"arrowwidth":1},"autotypenumbers":"strict","coloraxis":{"colorbar":{"outlinewidth":0,"ticks":""}},"colorscale":{"diverging":[[0,"#8e0152"],[0.1,"#c51b7d"],[0.2,"#de77ae"],[0.3,"#f1b6da"],[0.4,"#fde0ef"],[0.5,"#f7f7f7"],[0.6,"#e6f5d0"],[0.7,"#b8e186"],[0.8,"#7fbc41"],[0.9,"#4d9221"],[1,"#276419"]],"sequential":[[0.0,"#0d0887"],[0.1111111111111111,"#46039f"],[0.2222222222222222,"#7201a8"],[0.3333333333333333,"#9c179e"],[0.4444444444444444,"#bd3786"],[0.5555555555555556,"#d8576b"],[0.6666666666666666,"#ed7953"],[0.7777777777777778,"#fb9f3a"],[0.8888888888888888,"#fdca26"],[1.0,"#f0f921"]],"sequentialminus":[[0.0,"#0d0887"],[0.1111111111111111,"#46039f"],[0.2222222222222222,"#7201a8"],[0.3333333333333333,"#9c179e"],[0.4444444444444444,"#bd3786"],[0.5555555555555556,"#d8576b"],[0.6666666666666666,"#ed7953"],[0.7777777777777778,"#fb9f3a"],[0.8888888888888888,"#fdca26"],[1.0,"#f0f921"]]},"colorway":["#636efa","#EF553B","#00cc96","#ab63fa","#FFA15A","#19d3f3","#FF6692","#B6E880","#FF97FF","#FECB52"],"font":{"color":"#f2f5fa"},"geo":{"bgcolor":"rgb(17,17,17)","lakecolor":"rgb(17,17,17)","landcolor":"rgb(17,17,17)","showlakes":true,"showland":true,"subunitcolor":"#506784"},"hoverlabel":{"align":"left"},"hovermode":"closest","paper_bgcolor":"rgb(17,17,17)","plot_bgcolor":"rgb(17,17,17)","polar":{"angularaxis":{"gridcolor":"#506784","linecolor":"#506784","ticks":""},"bgcolor":"rgb(17,17,17)","radialaxis":{"gridcolor":"#506784","linecolor":"#506784","ticks":""}},"scene":{"xaxis":{"backgroundcolor":"rgb(17,17,17)","gridcolor":"#506784","gridwidth":2,"linecolor":"#506784","showbackground":true,"ticks":"","zerolinecolor":"#C8D4E3"},"yaxis":{"backgroundcolor":"rgb(17,17,17)","gridcolor":"#506784","gridwidth":2,"linecolor":"#506784","showbackground":true,"ticks":"","zerolinecolor":"#C8D4E3"},"zaxis":{"backgroundcolor":"rgb(17,17,17)","gridcolor":"#506784","gridwidth":2,"linecolor":"#506784","showbackground":true,"ticks":"","zerolinecolor":"#C8D4E3"}},"shapedefaults":{"line":{"color":"#f2f5fa"}},"sliderdefaults":{"bgcolor":"#C8D4E3","bordercolor":"rgb(17,17,17)","borderwidth":1,"tickwidth":0},"ternary":{"aaxis":{"gridcolor":"#506784","linecolor":"#506784","ticks":""},"baxis":{"gridcolor":"#506784","linecolor":"#506784","ticks":""},"bgcolor":"rgb(17,17,17)","caxis":{"gridcolor":"#506784","linecolor":"#506784","ticks":""}},"title":{"x":0.05},"updatemenudefaults":{"bgcolor":"#506784","borderwidth":0},"xaxis":{"automargin":true,"gridcolor":"#283442","linecolor":"#506784","ticks":"","title":{"standoff":15},"zerolinecolor":"#283442","zerolinewidth":2},"yaxis":{"automargin":true,"gridcolor":"#283442","linecolor":"#506784","ticks":"","title":{"standoff":15},"zerolinecolor":"#283442","zerolinewidth":2}}},"xaxis":{"anchor":"y","domain":[0.0,0.94],"rangeslider":{"visible":false},"rangebreaks":[{"bounds":["sat","mon"]}]},"yaxis":{"anchor":"x","domain":[0.0,1.0],"title":{"text":"\u80a1\u50f9 (HKD)"},"gridcolor":"rgba(255,255,255,0.08)"},"yaxis2":{"anchor":"x","overlaying":"y","side":"right","title":{"text":"\u7d2f\u8a08\u6de8\u589e\u6e1b (\u767e\u842c\u80a1)"},"showgrid":false,"zeroline":false},"shapes":[{"line":{"color":"rgba(255,255,255,0.25)","dash":"dash","width":1},"type":"line","x0":0,"x1":1,"xref":"x domain","y0":0,"y1":0,"yref":"y2"}],"legend":{"orientation":"h","yanchor":"bottom","y":1.02,"xanchor":"right","x":1},"margin":{"l":40,"r":40,"t":40,"b":40},"paper_bgcolor":"#161b22","plot_bgcolor":"#161b22","hovermode":"x unified","height":540},                        {"responsive": true}                    )                };            </script>        </div></div>
+        <div class="panel">
+            <h3 style="margin-top:0;">📋 各類資金持股與變動明細</h3>
+            <table class="dataframe data-table">
+  <thead>
+    <tr style="text-align: right;">
+      <th></th>
+      <th>最新持股 (百萬股)</th>
+      <th>佔總股本 (%)</th>
+      <th>5日淨增減 (百萬股)</th>
+      <th>5日佔比變動 (%)</th>
+      <th>近20日淨增減 (百萬股)</th>
+      <th>近20日佔比變動 (%)</th>
+    </tr>
+    <tr>
+      <th>category</th>
+      <th></th>
+      <th></th>
+      <th></th>
+      <th></th>
+      <th></th>
+      <th></th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <th>外資託管行</th>
+      <td>2742.93</td>
+      <td>49.72</td>
+      <td>-25.46</td>
+      <td>-0.46</td>
+      <td>-72.56</td>
+      <td>-1.32</td>
+    </tr>
+    <tr>
+      <th>外資投行</th>
+      <td>523.21</td>
+      <td>9.48</td>
+      <td>-1.23</td>
+      <td>-0.02</td>
+      <td>4.28</td>
+      <td>0.08</td>
+    </tr>
+    <tr>
+      <th>北水(港股通)</th>
+      <td>1239.43</td>
+      <td>22.47</td>
+      <td>25.43</td>
+      <td>0.46</td>
+      <td>81.56</td>
+      <td>1.48</td>
+    </tr>
+    <tr>
+      <th>其他券商/散戶</th>
+      <td>1010.76</td>
+      <td>18.32</td>
+      <td>1.25</td>
+      <td>0.02</td>
+      <td>-5.85</td>
+      <td>-0.11</td>
+    </tr>
+    <tr>
+      <th>CCASS總持股</th>
+      <td>5516.33</td>
+      <td>100.00</td>
+      <td>-0.01</td>
+      <td>-0.00</td>
+      <td>7.43</td>
+      <td>0.13</td>
+    </tr>
+  </tbody>
+</table>
+        </div>
+    </div>
+    
+    </div>
+    <script>
+        function openTab(tabId, btn) {
+            document.querySelectorAll('.tab-content').forEach(el => el.style.display = 'none');
+            document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
+            const activeEl = document.getElementById('tab_' + tabId);
+            activeEl.style.display = 'block';
+            btn.classList.add('active');
+            activeEl.querySelectorAll('.plotly-graph-div').forEach(plot => Plotly.Plots.resize(plot));
+        }
+
+        function jumpToTab(tabId) {
+            const btn = document.getElementById('btn_' + tabId);
+            if (btn) {
+                openTab(tabId, btn);
+                document.getElementById('ticker-tabs').scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
+        }
+    </script>
+</body>
+</html>

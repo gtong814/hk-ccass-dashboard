@@ -1,25 +1,33 @@
 import os
+import sys
 import time
+import threading
 import requests
 import pandas as pd
 import yfinance as yf
-import akshare as ak
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from bs4 import BeautifulSoup
 from datetime import datetime, timezone, timedelta
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+# 開啟即時日誌輸出，在 GitHub Actions 畫面可即時看到進度，不再一片空白
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(line_buffering=True)
+
 # ==========================================
-# 0. 初哥設定區（只需改這幾個數字即可）
+# 0. 核心設定區
 # ==========================================
-TEST_LIMIT = None        # 先跑前 15 隻港股通測試（約 30 秒）；確認無誤後改成 None 就會跑齊全部 550+ 隻！
-LOOKBACK_DAYS = 6      # 首次建庫設 6 日即可算出「5日淨變動」；跑過幾天後可改成 20 日
-TOP_N_CHARTS = 15      # 只為外資買入最多的前 15 名畫 K 線圖（確保網頁秒開不卡頓）
-MAX_WORKERS = 3        # 同時抓取的線程數（維持 3 最安全，不會被港交所封鎖）
+TEST_LIMIT = None       # None = 跑齊全部港股通
+LOOKBACK_DAYS = 6       # 首次建庫設 6 日即可算出「5日淨變動」；全數建完後可改為 20 日
+TOP_N_CHARTS = 20       # 只為外資買入最多的前 20 名繪製 K 線圖（保持網頁秒開）
+MAX_WORKERS = 5         # 5 線程並行，速度與防封鎖最平衡
+MAX_RUN_MINUTES = 12    # 每次最多跑 12 分鐘即安全存檔並更新網頁，絕不逾時白跑
 
 DATA_DIR = "data"
 OUTPUT_HTML = "index.html"
+START_TIME = time.time()
+THREAD_LOCAL = threading.local()
 
 PARTICIPANT_CATEGORIES = {
     # 外資長線託管行
@@ -43,18 +51,19 @@ PARTICIPANT_CATEGORIES = {
 def classify_participant(pid: str) -> str:
     return PARTICIPANT_CATEGORIES.get(pid, "其他券商/散戶")
 
+def is_time_up() -> bool:
+    return (time.time() - START_TIME) > (MAX_RUN_MINUTES * 60)
+
 # ==========================================
 # 1. 直接從港交所取得最新「港股通（滬+深）」完整名單
 # ==========================================
 def get_ggt_watchlist() -> dict[str, str]:
     watchlist = {}
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
-    
-    # 分別抓取港交所「滬港通(hk)」與「深港通(sz)」的最新持股名單，合併即為完整港股通
     for market in ["hk", "sz"]:
-        url = f"https://www3.hkexnews.hk/sdw/search/mutualmarket.aspx?t={market}"
+        url = f"https://www3.hkexnews.hk/sdw/search/mutualmarket_c.aspx?t={market}"
         try:
-            resp = requests.get(url, headers=headers, timeout=20)
+            resp = requests.get(url, headers=headers, timeout=(10, 20))
             resp.raise_for_status()
             soup = BeautifulSoup(resp.text, "html.parser")
             table = soup.find("table", id="mutualmarket-result")
@@ -65,44 +74,72 @@ def get_ggt_watchlist() -> dict[str, str]:
                 name_td = tr.find("td", class_="col-stock-name")
                 if not (code_td and name_td):
                     continue
-                code_5d = code_td.find("div", class_="mobile-list-body").get_text(strip=True).zfill(5)
-                name = name_td.find("div", class_="mobile-list-body").get_text(strip=True)
+                code_div = code_td.find("div", class_="mobile-list-body")
+                name_div = name_td.find("div", class_="mobile-list-body")
+                code_raw = code_div.get_text(strip=True) if code_div else code_td.get_text(strip=True)
+                name = name_div.get_text(strip=True) if name_div else name_td.get_text(strip=True)
+                if not code_raw.isdigit():
+                    continue
+                code_5d = code_raw.zfill(5)
                 yf_code = f"{code_5d.lstrip('0').zfill(4)}.HK"
                 watchlist[yf_code] = name
         except Exception as e:
-            print(f"⚠️ 讀取港交所 {market} 名單失敗: {e}")
+            print(f"⚠️ 讀取港交所 {market} 名單失敗: {e}", flush=True)
 
-    if watchlist:
-        print(f"✅ 成功從港交所載入最新港股通名單，共 {len(watchlist)} 隻股份。")
-        return watchlist
-
-    print("⚠️ 無法連線港交所名單，改用預設權重股名單。")
-    return {
-        "0700.HK": "騰訊控股", "9988.HK": "阿里巴巴-W", "3690.HK": "美團-W",
-        "0941.HK": "中國移動", "0005.HK": "滙豐控股", "1299.HK": "友邦保險",
-        "0388.HK": "香港交易所", "1810.HK": "小米集團-W", "9618.HK": "京東集團-SW",
-    }
+    print(f"✅ 成功從港交所載入最新港股通名單，共 {len(watchlist)} 隻股份。", flush=True)
+    return watchlist
 
 # ==========================================
-# 2. 抓取股價與 T+2 交易日對齊
+# 2. 分批安全下載全部股價（每批 50 隻，防 Yahoo 卡死）
 # ==========================================
-def load_hk_price_data(ticker: str, days: int) -> pd.DataFrame:
+def batch_load_hk_prices(tickers: list[str], days: int, chunk_size: int = 50) -> dict[str, pd.DataFrame]:
     end_dt = pd.Timestamp.today().normalize()
     start_dt = end_dt - pd.Timedelta(days=int(days * 1.8) + 25)
-    df = yf.download(
-        ticker,
-        start=start_dt.strftime("%Y-%m-%d"),
-        end=(end_dt + pd.Timedelta(days=2)).strftime("%Y-%m-%d"),
-        auto_adjust=False,
-        progress=False,
-    )
-    if df.empty:
-        return pd.DataFrame()
-    if isinstance(df.columns, pd.MultiIndex):
-        df.columns = df.columns.get_level_values(0)
-    df.index = pd.to_datetime(df.index).tz_localize(None).normalize()
-    df.index.name = "date"
-    return df[["Open", "High", "Low", "Close", "Volume"]].dropna()
+    price_map = {}
+    total = len(tickers)
+    print(f"📥 開始分批下載 {total} 隻港股股價（每批 {chunk_size} 隻）...", flush=True)
+
+    for i in range(0, total, chunk_size):
+        chunk = tickers[i : i + chunk_size]
+        try:
+            raw = yf.download(
+                chunk,
+                start=start_dt.strftime("%Y-%m-%d"),
+                end=(end_dt + pd.Timedelta(days=2)).strftime("%Y-%m-%d"),
+                group_by="ticker",
+                auto_adjust=False,
+                threads=True,
+                progress=False,
+                timeout=15,
+            )
+            if raw.empty:
+                continue
+
+            for t in chunk:
+                try:
+                    if isinstance(raw.columns, pd.MultiIndex):
+                        if t not in raw.columns.get_level_values(0):
+                            continue
+                        df_t = raw[t].copy()
+                    else:
+                        if len(chunk) == 1 and chunk[0] == t:
+                            df_t = raw.copy()
+                        else:
+                            continue
+                    df_t.index = pd.to_datetime(df_t.index).tz_localize(None).normalize()
+                    df_t.index.name = "date"
+                    df_t = df_t[["Open", "High", "Low", "Close", "Volume"]].dropna()
+                    if len(df_t) >= 2:
+                        price_map[t] = df_t
+                except Exception:
+                    continue
+        except Exception as e:
+            print(f"⚠️ 第 {i+1}~{min(i+chunk_size, total)} 批股價下載出現異常：{e}", flush=True)
+
+        print(f"   股價下載進度：{min(i + chunk_size, total)}/{total}（有效 {len(price_map)} 隻）", flush=True)
+
+    print(f"✅ 股價下載完成，共取得 {len(price_map)} 隻有效數據。", flush=True)
+    return price_map
 
 def align_ccass_to_trade_date(pivot_shares: pd.DataFrame, trading_days: pd.DatetimeIndex) -> pd.DataFrame:
     aligned = pivot_shares.copy()
@@ -115,95 +152,111 @@ def align_ccass_to_trade_date(pivot_shares: pd.DataFrame, trading_days: pd.Datet
     return aligned.dropna(subset=["trade_date"]).set_index("trade_date").sort_index()
 
 # ==========================================
-# 3. 港交所 CCASS 爬蟲 + 本地 CSV 快取
+# 3. 高速複用 Session 港交所爬蟲 + CSV 快取
 # ==========================================
+def get_hkex_session(force_refresh: bool = False):
+    url = "https://www3.hkexnews.hk/sdw/search/searchsdw_c.aspx"
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+        "Referer": url,
+    }
+    count = getattr(THREAD_LOCAL, "req_count", 0)
+    if force_refresh or not hasattr(THREAD_LOCAL, "session") or count >= 40:
+        session = requests.Session()
+        resp = session.get(url, headers=headers, timeout=(10, 15))
+        resp.raise_for_status()
+        soup = BeautifulSoup(resp.text, "html.parser")
+        vs = soup.find("input", {"id": "__VIEWSTATE"})
+        vsg = soup.find("input", {"id": "__VIEWSTATEGENERATOR"})
+        THREAD_LOCAL.session = session
+        THREAD_LOCAL.headers = headers
+        THREAD_LOCAL.viewstate = vs["value"] if vs else ""
+        THREAD_LOCAL.viewstate_gen = vsg["value"] if vsg else ""
+        THREAD_LOCAL.req_count = 0
+
+    THREAD_LOCAL.req_count += 1
+    return THREAD_LOCAL.session, THREAD_LOCAL.headers, THREAD_LOCAL.viewstate, THREAD_LOCAL.viewstate_gen
+
 def fetch_hkex_ccass_single_day(stock_code: str, target_date: pd.Timestamp) -> pd.DataFrame:
     url = "https://www3.hkexnews.hk/sdw/search/searchsdw_c.aspx"
     code_5d = str(stock_code).replace(".HK", "").strip().zfill(5)
     date_slash = target_date.strftime("%Y/%m/%d")
     today_str = datetime.now().strftime("%Y%m%d")
 
-    session = requests.Session()
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-        "Referer": url,
-    }
-    try:
-        resp_get = session.get(url, headers=headers, timeout=15)
-        resp_get.raise_for_status()
-        soup_get = BeautifulSoup(resp_get.text, "html.parser")
-        viewstate = soup_get.find("input", {"id": "__VIEWSTATE"})
-        viewstate_gen = soup_get.find("input", {"id": "__VIEWSTATEGENERATOR"})
-        if not viewstate or not viewstate_gen:
-            return pd.DataFrame()
+    for attempt in range(2):
+        try:
+            session, headers, vs, vsg = get_hkex_session(force_refresh=(attempt == 1))
+            if not vs:
+                continue
+            payload = {
+                "__EVENTTARGET": "btnSearch",
+                "__EVENTARGUMENT": "",
+                "__VIEWSTATE": vs,
+                "__VIEWSTATEGENERATOR": vsg,
+                "today": today_str,
+                "sortBy": "shareholding",
+                "sortDirection": "desc",
+                "txtShareholdingDate": date_slash,
+                "txtStockCode": code_5d,
+                "txtStockName": "",
+                "txtParticipantID": "",
+                "txtParticipantName": "",
+                "btnSearch": "搜尋",
+            }
+            resp_post = session.post(url, data=payload, headers=headers, timeout=(10, 15))
+            resp_post.raise_for_status()
+            soup = BeautifulSoup(resp_post.text, "html.parser")
 
-        payload = {
-            "__EVENTTARGET": "btnSearch",
-            "__EVENTARGUMENT": "",
-            "__VIEWSTATE": viewstate["value"],
-            "__VIEWSTATEGENERATOR": viewstate_gen["value"],
-            "today": today_str,
-            "sortBy": "shareholding",
-            "sortDirection": "desc",
-            "txtShareholdingDate": date_slash,
-            "txtStockCode": code_5d,
-            "txtStockName": "",
-            "txtParticipantID": "",
-            "txtParticipantName": "",
-            "btnSearch": "搜尋",
-        }
-        resp_post = session.post(url, data=payload, headers=headers, timeout=20)
-        resp_post.raise_for_status()
-        soup = BeautifulSoup(resp_post.text, "html.parser")
-    except Exception:
-        return pd.DataFrame()
+            if soup.find("div", class_="search-no-result"):
+                return pd.DataFrame()
 
-    if soup.find("div", class_="search-no-result"):
-        return pd.DataFrame()
+            table = soup.find("table", class_="table-scroll")
+            if not table or not table.find("tbody"):
+                continue
 
-    total_issued = None
-    summary_panel = soup.find("div", id="pnlResultSummary")
-    if summary_panel:
-        for row in summary_panel.find_all("div", class_="ccass-search-datarow"):
-            label = row.get_text(" ", strip=True)
-            if "已發行股份" in label or "Issued Shares" in label:
-                val_div = row.find("div", class_="value")
-                if val_div:
-                    total_issued = int(val_div.get_text(strip=True).replace(",", ""))
-                    break
+            total_issued = None
+            summary_panel = soup.find("div", id="pnlResultSummary")
+            if summary_panel:
+                for row in summary_panel.find_all("div", class_="ccass-search-datarow"):
+                    label = row.get_text(" ", strip=True)
+                    if "已發行股份" in label or "Issued Shares" in label:
+                        val_div = row.find("div", class_="value")
+                        if val_div:
+                            total_issued = int(val_div.get_text(strip=True).replace(",", ""))
+                            break
 
-    table = soup.find("table", class_="table-scroll")
-    if not table or not table.find("tbody"):
-        return pd.DataFrame()
+            records = []
+            for tr in table.find("tbody").find_all("tr"):
+                pid_td = tr.find("td", class_="col-participant-id")
+                shares_td = tr.find("td", class_="col-shareholding")
+                pct_td = tr.find("td", class_="col-shareholding-percent")
+                if not (pid_td and shares_td):
+                    continue
+                pid = pid_td.find("div", class_="mobile-list-body").get_text(strip=True)
+                shares_str = shares_td.find("div", class_="mobile-list-body").get_text(strip=True).replace(",", "")
+                pct_str = pct_td.find("div", class_="mobile-list-body").get_text(strip=True).replace("%", "") if pct_td else "0"
+                if not shares_str.isdigit():
+                    continue
+                records.append({
+                    "date": target_date.strftime("%Y-%m-%d"),
+                    "participant_id": pid,
+                    "shares": int(shares_str),
+                    "pct": float(pct_str) if pct_str else 0.0,
+                })
 
-    records = []
-    for tr in table.find("tbody").find_all("tr"):
-        pid_td = tr.find("td", class_="col-participant-id")
-        shares_td = tr.find("td", class_="col-shareholding")
-        pct_td = tr.find("td", class_="col-shareholding-percent")
-        if not (pid_td and shares_td):
-            continue
-        pid = pid_td.find("div", class_="mobile-list-body").get_text(strip=True)
-        shares_str = shares_td.find("div", class_="mobile-list-body").get_text(strip=True).replace(",", "")
-        pct_str = pct_td.find("div", class_="mobile-list-body").get_text(strip=True).replace("%", "") if pct_td else "0"
-        if not shares_str.isdigit():
-            continue
-        records.append({
-            "date": target_date.strftime("%Y-%m-%d"),
-            "participant_id": pid,
-            "shares": int(shares_str),
-            "pct": float(pct_str) if pct_str else 0.0,
-        })
+            df = pd.DataFrame(records)
+            if df.empty:
+                return df
+            if total_issued is None and df.loc[0, "pct"] > 0:
+                total_issued = int(round(df.loc[0, "shares"] / (df.loc[0, "pct"] / 100.0)))
+            df["total_issued"] = total_issued
+            return df
+        except Exception:
+            time.sleep(0.4)
+    return pd.DataFrame()
 
-    df = pd.DataFrame(records)
-    if df.empty:
-        return df
-    if total_issued is None and df.loc[0, "pct"] > 0:
-        total_issued = int(round(df.loc[0, "shares"] / (df.loc[0, "pct"] / 100.0)))
-    df["total_issued"] = total_issued
-    return df
-
-def load_or_update_ccass_cache(ticker: str, target_dates: pd.DatetimeIndex) -> pd.DataFrame:
+def load_or_update_ccass_cache(ticker: str, target_dates: pd.DatetimeIndex) -> tuple[pd.DataFrame, bool]:
+    """回傳 (ccass_df, is_complete)"""
     os.makedirs(DATA_DIR, exist_ok=True)
     code_5d = ticker.replace(".HK", "").strip().zfill(5)
     cache_path = os.path.join(DATA_DIR, f"{code_5d}_ccass.csv")
@@ -216,13 +269,17 @@ def load_or_update_ccass_cache(ticker: str, target_dates: pd.DatetimeIndex) -> p
         existing_dates = set()
 
     new_dfs = []
+    hit_timeout = False
     for d in target_dates:
         d_str = d.strftime("%Y-%m-%d")
         if d_str not in existing_dates:
+            if is_time_up():
+                hit_timeout = True
+                break
             df_day = fetch_hkex_ccass_single_day(ticker, d)
             if not df_day.empty:
                 new_dfs.append(df_day)
-            time.sleep(1.2)
+            time.sleep(0.25)
 
     if new_dfs:
         combined = pd.concat([cached_df] + new_dfs, ignore_index=True)
@@ -232,32 +289,28 @@ def load_or_update_ccass_cache(ticker: str, target_dates: pd.DatetimeIndex) -> p
         combined = cached_df
 
     if combined.empty:
-        return combined
+        return combined, (not hit_timeout)
 
     combined["date"] = pd.to_datetime(combined["date"]).dt.normalize()
     min_date = target_dates.min()
-    return combined[combined["date"] >= min_date].copy()
+    return combined[combined["date"] >= min_date].copy(), (not hit_timeout)
 
 # ==========================================
 # 4. 單一股票指標計算與圖表生成
 # ==========================================
-def process_single_stock(ticker: str, name: str, lookback_days: int) -> dict | None:
+def process_single_stock(ticker: str, name: str, price_df: pd.DataFrame, lookback_days: int) -> tuple[dict | None, bool]:
     try:
-        price_df = load_hk_price_data(ticker, lookback_days)
-        if price_df.empty or len(price_df) < 2:
-            return None
-
         recent_days = price_df.index[-lookback_days:]
-        ccass_df = load_or_update_ccass_cache(ticker, recent_days)
+        ccass_df, is_complete = load_or_update_ccass_cache(ticker, recent_days)
         if ccass_df.empty:
-            return None
+            return None, is_complete
 
         ccass_df["category"] = ccass_df["participant_id"].apply(classify_participant)
         pivot_shares = ccass_df.pivot_table(
             index="date", columns="category", values="shares", aggfunc="sum", fill_value=0
         ).sort_index()
         if len(pivot_shares) < 2:
-            return None
+            return None, is_complete
 
         pivot_shares["CCASS總持股"] = pivot_shares.sum(axis=1)
         latest_issued = ccass_df.sort_values("date")["total_issued"].iloc[-1]
@@ -268,9 +321,7 @@ def process_single_stock(ticker: str, name: str, lookback_days: int) -> dict | N
         prev_close = price_df["Close"].iloc[-2]
         price_chg_pct = ((latest_close - prev_close) / prev_close) * 100
 
-        print(f"完成：{ticker} {name}")
         return {
-            "ccass_df": ccass_df,
             "price_df": price_df,
             "pivot_shares": pivot_shares,
             "latest_issued": latest_issued,
@@ -287,10 +338,9 @@ def process_single_stock(ticker: str, name: str, lookback_days: int) -> dict | N
                 "is_abnormal": abs(ccass_daily_chg_pct) > 1.0,
                 "ccass_daily_chg_pct": ccass_daily_chg_pct,
             }
-        }
-    except Exception as e:
-        print(f"⚠️ 略過 {ticker}: {e}")
-        return None
+        }, is_complete
+    except Exception:
+        return None, True
 
 def build_ticker_chart_html(item: dict, is_active: bool) -> str:
     m = item["metrics"]
@@ -433,7 +483,7 @@ def build_master_summary_table(ranked_items: list[dict], top_n: int) -> str:
     <div class="panel">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:8px;">
             <h3 style="margin:0;">🏆 港股通總覽排名 — 按外資託管行 5 日淨增持 (% 總股本)</h3>
-            <input type="text" id="searchInput" onkeyup="filterTable()" placeholder="🔍 搜尋代號或名稱（如 0700、騰訊）..."
+            <input type="text" id="searchInput" onkeyup="filterTable()" placeholder="🔍 搜尋代號或名稱（如 0700、HSBC）..."
                    style="width:100%; max-width:300px; padding:8px 12px; border-radius:6px; border:1px solid #30363d; background:#0d1117; color:#e6edf3;">
         </div>
         <div style="max-height: 460px; overflow-y: auto;">
@@ -465,21 +515,36 @@ def main():
     items_to_run = list(ggt_dict.items())
     if TEST_LIMIT:
         items_to_run = items_to_run[:TEST_LIMIT]
-        print(f"🧪 目前為測試模式，僅掃描前 {TEST_LIMIT} 隻股份...")
 
+    # 1. 分批下載全部股價
+    price_map = batch_load_hk_prices([t for t, _ in items_to_run], LOOKBACK_DAYS)
+
+    # 2. 多線程高速抓取 CCASS（帶 12 分鐘安全存檔上限）
     results = []
+    unfinished_count = 0
+    valid_tasks = [(t, n, price_map[t]) for t, n in items_to_run if t in price_map]
+    print(f"🚀 開始處理 {len(valid_tasks)} 隻股份 CCASS（安全上限 {MAX_RUN_MINUTES} 分鐘）...", flush=True)
+
     with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
         futures = {
-            executor.submit(process_single_stock, ticker, name, LOOKBACK_DAYS): ticker
-            for ticker, name in items_to_run
+            executor.submit(process_single_stock, t, n, p_df, LOOKBACK_DAYS): t
+            for t, n, p_df in valid_tasks
         }
-        for future in as_completed(futures):
-            res = future.result()
+        for idx, future in enumerate(as_completed(futures), start=1):
+            res, is_complete = future.result()
             if res:
                 results.append(res)
+            if not is_complete:
+                unfinished_count += 1
+            if idx % 25 == 0 or idx == len(valid_tasks):
+                elapsed = (time.time() - START_TIME) / 60
+                print(
+                    f"📊 進度：{idx}/{len(valid_tasks)} | 已建庫有效：{len(results)} 隻 | 待下輪補齊：{unfinished_count} 隻 | 已耗時：{elapsed:.1f} 分鐘",
+                    flush=True,
+                )
 
     if not results:
-        print("❌ 沒有可用的股票數據，無法生成儀表板。")
+        print("❌ 沒有可用的股票數據。", flush=True)
         return
 
     results.sort(key=lambda x: x["metrics"]["fc_5d_pct"], reverse=True)
@@ -583,7 +648,11 @@ def main():
 
     with open(OUTPUT_HTML, "w", encoding="utf-8") as f:
         f.write(full_html)
-    print(f"✅ 已成功生成 {OUTPUT_HTML}（共 {len(results)} 隻股份）。")
+
+    if unfinished_count > 0:
+        print(f"⏳ 本輪已安全存檔 {len(results)} 隻並更新網頁！尚餘 {unfinished_count} 隻，請再按一次 Run workflow 繼續接力。", flush=True)
+    else:
+        print(f"🎉 全數港股通建庫完成！共 {len(results)} 隻股份已寫入 {OUTPUT_HTML}。", flush=True)
 
 if __name__ == "__main__":
     main()

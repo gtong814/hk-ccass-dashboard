@@ -3,44 +3,70 @@ import time
 import requests
 import pandas as pd
 import yfinance as yf
+import akshare as ak
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from bs4 import BeautifulSoup
 from datetime import datetime, timezone, timedelta
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 # ==========================================
-# Configuration
+# 0. 初哥設定區（只需改這幾個數字即可）
 # ==========================================
-WATCHLIST = ["0700.HK", "9988.HK", "3690.HK"]
-LOOKBACK_DAYS = 20
+TEST_LIMIT = 15        # 先跑前 15 隻港股通測試（約 30 秒）；確認無誤後改成 None 就會跑齊全部 550+ 隻！
+LOOKBACK_DAYS = 6      # 首次建庫設 6 日即可算出「5日淨變動」；跑過幾天後可改成 20 日
+TOP_N_CHARTS = 15      # 只為外資買入最多的前 15 名畫 K 線圖（確保網頁秒開不卡頓）
+MAX_WORKERS = 3        # 同時抓取的線程數（維持 3 最安全，不會被港交所封鎖）
+
 DATA_DIR = "data"
 OUTPUT_HTML = "index.html"
 
-# 修復：統一使用繁體中文分類名稱，與下方圖表及表格對齊
 PARTICIPANT_CATEGORIES = {
-    # 外資託管行 (Long-only / ETFs / Sovereign funds)
-    "C00019": "外資託管行",  # HSBC
-    "C00010": "外資託管行",  # Citibank
-    "C00039": "外資託管行",  # Standard Chartered
-    "C00100": "外資託管行",  # JPMorgan Chase
-    "C00074": "外資託管行",  # Deutsche Bank
-    # 外資投行 (Hedge funds / Quant / Trading)
-    "B01451": "外資投行",    # Goldman Sachs
-    "B01274": "外資投行",    # Morgan Stanley
-    "B01161": "外資投行",    # UBS
-    "B01224": "外資投行",    # Merrill Lynch
-    "B01345": "外資投行",    # Barclays
-    "B01508": "外資投行",    # J.P. Morgan Broking
+    # 外資長線託管行
+    "C00019": "外資託管行",  # 滙豐銀行 (HSBC)
+    "C00010": "外資託管行",  # 花旗銀行 (Citibank)
+    "C00039": "外資託管行",  # 渣打銀行
+    "C00100": "外資託管行",  # 摩根大通銀行
+    "C00074": "外資託管行",  # 德意志銀行
+    # 外資投行
+    "B01451": "外資投行",    # 高盛
+    "B01274": "外資投行",    # 摩根士丹利
+    "B01161": "外資投行",    # 瑞銀
+    "B01224": "外資投行",    # 美林
+    "B01345": "外資投行",    # 巴克萊
+    "B01508": "外資投行",    # 摩根大通證券
     # 北水 (港股通)
-    "A00003": "北水(港股通)",  # 滬港通
-    "A00004": "北水(港股通)",  # 深港通
+    "A00003": "北水(港股通)", # 滬港通
+    "A00004": "北水(港股通)", # 深港通
 }
 
 def classify_participant(pid: str) -> str:
     return PARTICIPANT_CATEGORIES.get(pid, "其他券商/散戶")
 
 # ==========================================
-# 1. Price Data & T+2 Alignment
+# 1. 自動取得最新港股通名單
+# ==========================================
+def get_ggt_watchlist() -> dict[str, str]:
+    try:
+        df = ak.stock_hk_ggt_components_em()
+        watchlist = {}
+        for _, row in df.iterrows():
+            code_5d = str(row["代码"]).strip().zfill(5)
+            name = str(row["名称"]).strip()
+            yf_code = f"{code_5d.lstrip('0').zfill(4)}.HK"
+            watchlist[yf_code] = name
+        print(f"✅ 成功載入最新港股通名單，共 {len(watchlist)} 隻股份。")
+        return watchlist
+    except Exception as e:
+        print(f"⚠️ 取得港股通名單失敗 ({e})，改用預設權重股名單。")
+        return {
+            "0700.HK": "騰訊控股", "9988.HK": "阿里巴巴-W", "3690.HK": "美團-W",
+            "0941.HK": "中國移動", "0005.HK": "滙豐控股", "1299.HK": "友邦保險",
+            "0388.HK": "香港交易所", "1810.HK": "小米集團-W", "9618.HK": "京東集團-SW",
+        }
+
+# ==========================================
+# 2. 抓取股價與 T+2 交易日對齊
 # ==========================================
 def load_hk_price_data(ticker: str, days: int) -> pd.DataFrame:
     end_dt = pd.Timestamp.today().normalize()
@@ -71,75 +97,58 @@ def align_ccass_to_trade_date(pivot_shares: pd.DataFrame, trading_days: pd.Datet
     return aligned.dropna(subset=["trade_date"]).set_index("trade_date").sort_index()
 
 # ==========================================
-# 2. HKEX CCASS Scraper (共用 Session + 熔斷保護)
+# 3. 港交所 CCASS 爬蟲 + 本地 CSV 快取
 # ==========================================
-HKEX_URL = "https://www3.hkexnews.hk/sdw/search/searchsdw.aspx"
-HKEX_HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
-    "Referer": HKEX_URL,
-}
-
-def init_hkex_session() -> tuple[requests.Session, str, str] | None:
-    """只做一次 GET 取得 __VIEWSTATE，減少一半請求"""
-    session = requests.Session()
-    session.headers.update(HKEX_HEADERS)
-    try:
-        resp = session.get(HKEX_URL, timeout=(5, 12))
-        resp.raise_for_status()
-        soup = BeautifulSoup(resp.text, "html.parser")
-        vs = soup.find("input", {"id": "__VIEWSTATE"})
-        vsg = soup.find("input", {"id": "__VIEWSTATEGENERATOR"})
-        if not vs or not vsg:
-            print("⚠️ 無法取得 HKEX __VIEWSTATE", flush=True)
-            return None
-        return session, vs["value"], vsg["value"]
-    except Exception as e:
-        print(f"⚠️ 初始化 HKEX 連線失敗：{e}", flush=True)
-        return None
-
-def fetch_hkex_ccass_single_day(
-    session: requests.Session,
-    viewstate: str,
-    viewstate_gen: str,
-    stock_code: str,
-    target_date: pd.Timestamp,
-) -> tuple[pd.DataFrame, bool]:
-    """回傳 (DataFrame, 是否發生網路錯誤)"""
+def fetch_hkex_ccass_single_day(stock_code: str, target_date: pd.Timestamp) -> pd.DataFrame:
+    url = "https://www3.hkexnews.hk/sdw/search/searchsdw_c.aspx"
     code_5d = str(stock_code).replace(".HK", "").strip().zfill(5)
     date_slash = target_date.strftime("%Y/%m/%d")
-    today_str = datetime.now(timezone(timedelta(hours=8))).strftime("%Y%m%d")
+    today_str = datetime.now().strftime("%Y%m%d")
 
-    payload = {
-        "__EVENTTARGET": "btnSearch",
-        "__EVENTARGUMENT": "",
-        "__VIEWSTATE": viewstate,
-        "__VIEWSTATEGENERATOR": viewstate_gen,
-        "today": today_str,
-        "sortBy": "shareholding",
-        "sortDirection": "desc",
-        "txtShareholdingDate": date_slash,
-        "txtStockCode": code_5d,
-        "txtStockName": "",
-        "txtParticipantID": "",
-        "txtParticipantName": "",
-        "btnSearch": "Search",
+    session = requests.Session()
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+        "Referer": url,
     }
     try:
-        resp_post = session.post(HKEX_URL, data=payload, timeout=(5, 12))
+        resp_get = session.get(url, headers=headers, timeout=15)
+        resp_get.raise_for_status()
+        soup_get = BeautifulSoup(resp_get.text, "html.parser")
+        viewstate = soup_get.find("input", {"id": "__VIEWSTATE"})
+        viewstate_gen = soup_get.find("input", {"id": "__VIEWSTATEGENERATOR"})
+        if not viewstate or not viewstate_gen:
+            return pd.DataFrame()
+
+        payload = {
+            "__EVENTTARGET": "btnSearch",
+            "__EVENTARGUMENT": "",
+            "__VIEWSTATE": viewstate["value"],
+            "__VIEWSTATEGENERATOR": viewstate_gen["value"],
+            "today": today_str,
+            "sortBy": "shareholding",
+            "sortDirection": "desc",
+            "txtShareholdingDate": date_slash,
+            "txtStockCode": code_5d,
+            "txtStockName": "",
+            "txtParticipantID": "",
+            "txtParticipantName": "",
+            "btnSearch": "搜尋",
+        }
+        resp_post = session.post(url, data=payload, headers=headers, timeout=20)
         resp_post.raise_for_status()
         soup = BeautifulSoup(resp_post.text, "html.parser")
-    except Exception as e:
-        print(f"  ❌ 抓取 {code_5d} ({date_slash}) 失敗：{e}", flush=True)
-        return pd.DataFrame(), True
+    except Exception:
+        return pd.DataFrame()
 
     if soup.find("div", class_="search-no-result"):
-        return pd.DataFrame(), False
+        return pd.DataFrame()
 
     total_issued = None
     summary_panel = soup.find("div", id="pnlResultSummary")
     if summary_panel:
         for row in summary_panel.find_all("div", class_="ccass-search-datarow"):
-            if "Issued Shares" in row.get_text(" ", strip=True):
+            label = row.get_text(" ", strip=True)
+            if "已發行股份" in label or "Issued Shares" in label:
                 val_div = row.find("div", class_="value")
                 if val_div:
                     total_issued = int(val_div.get_text(strip=True).replace(",", ""))
@@ -147,7 +156,7 @@ def fetch_hkex_ccass_single_day(
 
     table = soup.find("table", class_="table-scroll")
     if not table or not table.find("tbody"):
-        return pd.DataFrame(), False
+        return pd.DataFrame()
 
     records = []
     for tr in table.find("tbody").find_all("tr"):
@@ -170,17 +179,13 @@ def fetch_hkex_ccass_single_day(
 
     df = pd.DataFrame(records)
     if df.empty:
-        return df, False
+        return df
     if total_issued is None and df.loc[0, "pct"] > 0:
         total_issued = int(round(df.loc[0, "shares"] / (df.loc[0, "pct"] / 100.0)))
     df["total_issued"] = total_issued
-    return df, False
+    return df
 
-def load_or_update_ccass_cache(
-    ticker: str,
-    target_dates: pd.DatetimeIndex,
-    hkex_ctx: tuple[requests.Session, str, str] | None,
-) -> pd.DataFrame:
+def load_or_update_ccass_cache(ticker: str, target_dates: pd.DatetimeIndex) -> pd.DataFrame:
     os.makedirs(DATA_DIR, exist_ok=True)
     code_5d = ticker.replace(".HK", "").strip().zfill(5)
     cache_path = os.path.join(DATA_DIR, f"{code_5d}_ccass.csv")
@@ -192,26 +197,14 @@ def load_or_update_ccass_cache(
         cached_df = pd.DataFrame()
         existing_dates = set()
 
-    missing_dates = [d for d in target_dates if d.strftime("%Y-%m-%d") not in existing_dates]
     new_dfs = []
-
-    if missing_dates and hkex_ctx is not None:
-        session, vs, vsg = hkex_ctx
-        consecutive_errors = 0
-        for idx, d in enumerate(missing_dates, start=1):
-            d_str = d.strftime("%Y-%m-%d")
-            print(f"  [{idx}/{len(missing_dates)}] 抓取 {ticker} CCASS ({d_str})...", flush=True)
-            df_day, is_err = fetch_hkex_ccass_single_day(session, vs, vsg, ticker, d)
-            if is_err:
-                consecutive_errors += 1
-                if consecutive_errors >= 3:
-                    print(f"  🛑 {ticker} 連續 3 次連線失敗，啟動熔斷略過剩餘日期。", flush=True)
-                    break
-            else:
-                consecutive_errors = 0
-                if not df_day.empty:
-                    new_dfs.append(df_day)
-            time.sleep(0.8)
+    for d in target_dates:
+        d_str = d.strftime("%Y-%m-%d")
+        if d_str not in existing_dates:
+            df_day = fetch_hkex_ccass_single_day(ticker, d)
+            if not df_day.empty:
+                new_dfs.append(df_day)
+            time.sleep(1.2)
 
     if new_dfs:
         combined = pd.concat([cached_df] + new_dfs, ignore_index=True)
@@ -228,48 +221,73 @@ def load_or_update_ccass_cache(
     return combined[combined["date"] >= min_date].copy()
 
 # ==========================================
-# 3. 建立單一股票 HTML 區塊 + 彙總指標
+# 4. 單一股票指標計算與圖表生成
 # ==========================================
-def build_ticker_section(ticker: str, ccass_df: pd.DataFrame, price_df: pd.DataFrame) -> tuple[str, dict]:
-    ccass_df["category"] = ccass_df["participant_id"].apply(classify_participant)
-    pivot_shares = ccass_df.pivot_table(
-        index="date", columns="category", values="shares", aggfunc="sum", fill_value=0
-    ).sort_index()
-    pivot_shares["CCASS總持股"] = pivot_shares.sum(axis=1)
+def process_single_stock(ticker: str, name: str, lookback_days: int) -> dict | None:
+    try:
+        price_df = load_hk_price_data(ticker, lookback_days)
+        if price_df.empty or len(price_df) < 2:
+            return None
 
-    latest_issued = ccass_df.sort_values("date")["total_issued"].iloc[-1]
-    diff_5d = pivot_shares.diff(min(5, max(1, len(pivot_shares) - 1))).iloc[-1] if len(pivot_shares) > 1 else pivot_shares.iloc[-1] * 0
+        recent_days = price_df.index[-lookback_days:]
+        ccass_df = load_or_update_ccass_cache(ticker, recent_days)
+        if ccass_df.empty:
+            return None
+
+        ccass_df["category"] = ccass_df["participant_id"].apply(classify_participant)
+        pivot_shares = ccass_df.pivot_table(
+            index="date", columns="category", values="shares", aggfunc="sum", fill_value=0
+        ).sort_index()
+        if len(pivot_shares) < 2:
+            return None
+
+        pivot_shares["CCASS總持股"] = pivot_shares.sum(axis=1)
+        latest_issued = ccass_df.sort_values("date")["total_issued"].iloc[-1]
+        diff_5d = pivot_shares.diff(min(5, len(pivot_shares) - 1)).iloc[-1]
+        ccass_daily_chg_pct = (pivot_shares["CCASS總持股"].diff(1).iloc[-1] / latest_issued) * 100
+
+        latest_close = price_df["Close"].iloc[-1]
+        prev_close = price_df["Close"].iloc[-2]
+        price_chg_pct = ((latest_close - prev_close) / prev_close) * 100
+
+        print(f"完成：{ticker} {name}")
+        return {
+            "ccass_df": ccass_df,
+            "price_df": price_df,
+            "pivot_shares": pivot_shares,
+            "latest_issued": latest_issued,
+            "metrics": {
+                "ticker": ticker,
+                "name": name,
+                "tab_id": ticker.replace(".", "_"),
+                "close": latest_close,
+                "price_chg_pct": price_chg_pct,
+                "fc_5d_m": diff_5d.get("外資託管行", 0) / 1e6,
+                "fc_5d_pct": (diff_5d.get("外資託管行", 0) / latest_issued) * 100,
+                "ib_5d_pct": (diff_5d.get("外資投行", 0) / latest_issued) * 100,
+                "sb_5d_pct": (diff_5d.get("北水(港股通)", 0) / latest_issued) * 100,
+                "is_abnormal": abs(ccass_daily_chg_pct) > 1.0,
+                "ccass_daily_chg_pct": ccass_daily_chg_pct,
+            }
+        }
+    except Exception as e:
+        print(f"⚠️ 略過 {ticker}: {e}")
+        return None
+
+def build_ticker_chart_html(item: dict, is_active: bool) -> str:
+    m = item["metrics"]
+    pivot_shares = item["pivot_shares"]
+    price_df = item["price_df"]
+    latest_issued = item["latest_issued"]
+
+    diff_5d = pivot_shares.diff(min(5, len(pivot_shares) - 1)).iloc[-1]
     diff_total = pivot_shares.iloc[-1] - pivot_shares.iloc[0]
-    ccass_daily_chg_pct = (pivot_shares["CCASS總持股"].diff(1).iloc[-1] / latest_issued) * 100 if len(pivot_shares) > 1 else 0.0
     latest_settle = pivot_shares.index[-1].strftime("%Y-%m-%d")
 
-    latest_close = price_df["Close"].iloc[-1]
-    prev_close = price_df["Close"].iloc[-2] if len(price_df) > 1 else latest_close
-    price_chg_pct = ((latest_close - prev_close) / prev_close) * 100
-
-    fc_5d_m = diff_5d.get("外資託管行", 0) / 1e6
-    fc_5d_pct = (diff_5d.get("外資託管行", 0) / latest_issued) * 100
-    ib_5d_pct = (diff_5d.get("外資投行", 0) / latest_issued) * 100
-    sb_5d_pct = (diff_5d.get("北水(港股通)", 0) / latest_issued) * 100
-    is_abnormal = abs(ccass_daily_chg_pct) > 1.0
-
-    metrics = {
-        "ticker": ticker,
-        "tab_id": ticker.replace(".", "_"),
-        "close": latest_close,
-        "price_chg_pct": price_chg_pct,
-        "fc_5d_m": fc_5d_m,
-        "fc_5d_pct": fc_5d_pct,
-        "ib_5d_pct": ib_5d_pct,
-        "sb_5d_pct": sb_5d_pct,
-        "is_abnormal": is_abnormal,
-        "ccass_daily_chg_pct": ccass_daily_chg_pct,
-    }
-
-    if is_abnormal:
-        alert_html = f'<div class="alert alert-warn">⚠️ <strong>異常籌碼預警：</strong>最新結算日 ({latest_settle}) CCASS 總持股單日變動 <strong>{ccass_daily_chg_pct:+.2f}%</strong>，可能涉及 ADS 轉倉、配股或大股東存倉。</div>'
+    if m["is_abnormal"]:
+        alert_html = f'<div class="alert alert-warn">⚠️ <strong>異常籌碼預警：</strong>最新結算日 ({latest_settle}) CCASS 總持股單日變動 <strong>{m["ccass_daily_chg_pct"]:+.2f}%</strong>，可能涉及 ADS 轉倉、配股或大股東存倉。</div>'
     else:
-        alert_html = f'<div class="alert alert-ok">✅ <strong>籌碼狀態正常：</strong>最新結算日 ({latest_settle}) CCASS 總持股單日變動 <strong>{ccass_daily_chg_pct:+.2f}%</strong>，無明顯跨市場轉倉異動。</div>'
+        alert_html = f'<div class="alert alert-ok">✅ <strong>籌碼狀態正常：</strong>最新結算日 ({latest_settle}) CCASS 總持股單日變動 <strong>{m["ccass_daily_chg_pct"]:+.2f}%</strong>，無明顯跨市場轉倉異動。</div>'
 
     aligned_shares = align_ccass_to_trade_date(pivot_shares, price_df.index)
     cum_net_change = (aligned_shares - aligned_shares.iloc[0]) / 1e6
@@ -313,7 +331,7 @@ def build_ticker_section(ticker: str, ccass_df: pd.DataFrame, price_df: pd.DataF
         template="plotly_dark", paper_bgcolor="#161b22", plot_bgcolor="#161b22",
         hovermode="x unified", xaxis_rangeslider_visible=False,
         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
-        height=540, margin=dict(l=40, r=40, t=40, b=40),
+        height=520, margin=dict(l=40, r=40, t=40, b=40),
     )
     fig.update_xaxes(rangebreaks=[dict(bounds=["sat", "mon"])])
     fig.update_yaxes(title_text="股價 (HKD)", secondary_y=False, gridcolor="rgba(255,255,255,0.08)")
@@ -326,8 +344,8 @@ def build_ticker_section(ticker: str, ccass_df: pd.DataFrame, price_df: pd.DataF
         "佔總股本 (%)": (pivot_shares.iloc[-1] / latest_issued) * 100,
         "5日淨增減 (百萬股)": diff_5d / 1e6,
         "5日佔比變動 (%)": (diff_5d / latest_issued) * 100,
-        f"近{LOOKBACK_DAYS}日淨增減 (百萬股)": diff_total / 1e6,
-        f"近{LOOKBACK_DAYS}日佔比變動 (%)": (diff_total / latest_issued) * 100,
+        "區間累計淨增減 (百萬股)": diff_total / 1e6,
+        "區間佔比變動 (%)": (diff_total / latest_issued) * 100,
     })
     order = ["外資託管行", "外資投行", "北水(港股通)", "其他券商/散戶", "CCASS總持股"]
     summary_df = summary_df.reindex([c for c in order if c in summary_df.index]).round(2)
@@ -339,20 +357,20 @@ def build_ticker_section(ticker: str, ccass_df: pd.DataFrame, price_df: pd.DataF
         cls = "pos" if val >= 0 else "neg"
         return f'<div class="kpi-val {cls}">{val:+.2f} M 股</div><div class="kpi-sub">{pct:+.3f}% 總股本</div>'
 
-    price_cls = "pos" if price_chg_pct >= 0 else "neg"
-    tab_id = metrics["tab_id"]
+    price_cls = "pos" if m["price_chg_pct"] >= 0 else "neg"
+    display_style = "block" if is_active else "none"
 
-    section_html = f"""
-    <div id="tab_{tab_id}" class="tab-content" style="display: {{DISPLAY_STYLE}};">
+    return f"""
+    <div id="tab_{m['tab_id']}" class="tab-content" style="display: {display_style};">
         {alert_html}
         <div class="kpi-grid">
             <div class="kpi-card"><div class="kpi-title">外資託管行 (5日淨變動)</div>{fmt_kpi("外資託管行")}</div>
             <div class="kpi-card"><div class="kpi-title">外資投行 (5日淨變動)</div>{fmt_kpi("外資投行")}</div>
             <div class="kpi-card"><div class="kpi-title">北水 港股通 (5日淨變動)</div>{fmt_kpi("北水(港股通)")}</div>
             <div class="kpi-card">
-                <div class="kpi-title">{ticker} 最新收市價</div>
-                <div class="kpi-val {price_cls}">HK$ {latest_close:.2f}</div>
-                <div class="kpi-sub {price_cls}">{price_chg_pct:+.2f}%</div>
+                <div class="kpi-title">{m['ticker']} {m['name']} 最新收市價</div>
+                <div class="kpi-val {price_cls}">HK$ {m['close']:.2f}</div>
+                <div class="kpi-sub {price_cls}">{m['price_chg_pct']:+.2f}%</div>
             </div>
         </div>
         <div class="panel">{chart_html}</div>
@@ -362,9 +380,8 @@ def build_ticker_section(ticker: str, ccass_df: pd.DataFrame, price_df: pd.DataF
         </div>
     </div>
     """
-    return section_html, metrics
 
-def build_master_summary_table(ranked_items: list[dict]) -> str:
+def build_master_summary_table(ranked_items: list[dict], top_n: int) -> str:
     rows_html = []
     for rank, item in enumerate(ranked_items, start=1):
         m = item["metrics"]
@@ -377,10 +394,15 @@ def build_master_summary_table(ranked_items: list[dict]) -> str:
             if m["is_abnormal"]
             else '<span class="badge badge-ok">正常</span>'
         )
+        has_chart = rank <= top_n
+        row_cls = "clickable-row" if has_chart else ""
+        click_attr = f'onclick="jumpToTab(\'{m["tab_id"]}\')"' if has_chart else ""
+        chart_tag = '<span class="chart-tag">📈 圖表</span>' if has_chart else ""
+
         rows_html.append(f"""
-        <tr class="clickable-row" onclick="jumpToTab('{m['tab_id']}')">
+        <tr class="{row_cls}" {click_attr}>
             <td>#{rank}</td>
-            <td><strong>{m['ticker']}</strong></td>
+            <td><strong>{m['ticker']}</strong> {m['name']} {chart_tag}</td>
             <td class="{fc_cls}"><strong>{m['fc_5d_pct']:+.3f}%</strong></td>
             <td class="{fc_cls}">{m['fc_5d_m']:+.2f} M</td>
             <td class="{ib_cls}">{m['ib_5d_pct']:+.3f}%</td>
@@ -392,72 +414,72 @@ def build_master_summary_table(ranked_items: list[dict]) -> str:
     return f"""
     <div class="panel">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:8px;">
-            <h3 style="margin:0;">🏆 觀察清單總覽排名 — 按外資託管行 5 日淨增持 (% 總股本)</h3>
-            <span class="meta">點擊任意一列即可跳轉至個股圖表</span>
+            <h3 style="margin:0;">🏆 港股通總覽排名 — 按外資託管行 5 日淨增持 (% 總股本)</h3>
+            <input type="text" id="searchInput" onkeyup="filterTable()" placeholder="🔍 搜尋代號或名稱（如 0700、騰訊）..."
+                   style="width:100%; max-width:300px; padding:8px 12px; border-radius:6px; border:1px solid #30363d; background:#0d1117; color:#e6edf3;">
         </div>
-        <table class="data-table">
-            <thead>
-                <tr>
-                    <th>排名</th>
-                    <th>代號</th>
-                    <th>外資託管行 (5日%)</th>
-                    <th>外資託管行 (5日股數)</th>
-                    <th>外資投行 (5日%)</th>
-                    <th>北水港股通 (5日%)</th>
-                    <th>最新收市價</th>
-                    <th>CCASS 狀態</th>
-                </tr>
-            </thead>
-            <tbody>
-                {"".join(rows_html)}
-            </tbody>
-        </table>
+        <div style="max-height: 460px; overflow-y: auto;">
+            <table class="data-table master-table">
+                <thead>
+                    <tr>
+                        <th>排名</th>
+                        <th>股份</th>
+                        <th>外資託管行 (5日%)</th>
+                        <th>外資託管行 (5日股數)</th>
+                        <th>外資投行 (5日%)</th>
+                        <th>北水港股通 (5日%)</th>
+                        <th>最新收市價</th>
+                        <th>CCASS 狀態</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {"".join(rows_html)}
+                </tbody>
+            </table>
+        </div>
     </div>"""
 
 # ==========================================
-# 4. 主流程 -> 輸出 index.html
+# 5. 主流程 -> 輸出 index.html
 # ==========================================
 def main():
-    items = []
-    hkex_ctx = init_hkex_session()
+    ggt_dict = get_ggt_watchlist()
+    items_to_run = list(ggt_dict.items())
+    if TEST_LIMIT:
+        items_to_run = items_to_run[:TEST_LIMIT]
+        print(f"🧪 目前為測試模式，僅掃描前 {TEST_LIMIT} 隻股份...")
 
-    for ticker in WATCHLIST:
-        print(f"正在處理 {ticker}...", flush=True)
-        price_df = load_hk_price_data(ticker, LOOKBACK_DAYS)
-        if price_df.empty:
-            print(f"略過 {ticker}：無股價數據。", flush=True)
-            continue
+    results = []
+    with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
+        futures = {
+            executor.submit(process_single_stock, ticker, name, LOOKBACK_DAYS): ticker
+            for ticker, name in items_to_run
+        }
+        for future in as_completed(futures):
+            res = future.result()
+            if res:
+                results.append(res)
 
-        recent_days = price_df.index[-LOOKBACK_DAYS:]
-        ccass_df = load_or_update_ccass_cache(ticker, recent_days, hkex_ctx)
-        if ccass_df.empty:
-            print(f"略過 {ticker}：無 CCASS 數據。", flush=True)
-            continue
-
-        section_html, metrics = build_ticker_section(ticker, ccass_df, price_df)
-        items.append({"html": section_html, "metrics": metrics})
-
-    if not items:
-        print("❌ 沒有可用的股票數據，無法生成儀表板。", flush=True)
+    if not results:
+        print("❌ 沒有可用的股票數據，無法生成儀表板。")
         return
 
-    items.sort(key=lambda x: x["metrics"]["fc_5d_pct"], reverse=True)
+    results.sort(key=lambda x: x["metrics"]["fc_5d_pct"], reverse=True)
 
-    master_table_html = build_master_summary_table(items)
+    master_table_html = build_master_summary_table(results, TOP_N_CHARTS)
+    top_items = results[:TOP_N_CHARTS]
     tab_buttons = []
     tab_sections = []
 
-    for idx, item in enumerate(items):
+    for idx, item in enumerate(top_items):
         is_active = idx == 0
         m = item["metrics"]
         active_cls = "active" if is_active else ""
-        display_style = "block" if is_active else "none"
-
         tab_buttons.append(
             f'<button id="btn_{m["tab_id"]}" class="tab-btn {active_cls}" '
-            f'onclick="openTab(\'{m["tab_id"]}\', this)">#{idx+1} {m["ticker"]}</button>'
+            f'onclick="openTab(\'{m["tab_id"]}\', this)">#{idx+1} {m["ticker"]} {m["name"]}</button>'
         )
-        tab_sections.append(item["html"].replace("{DISPLAY_STYLE}", display_style))
+        tab_sections.append(build_ticker_chart_html(item, is_active))
 
     hkt_now = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M HKT")
 
@@ -466,8 +488,8 @@ def main():
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>港股 CCASS 外資與北水資金流向儀表板</title>
-    <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+    <title>港股通 CCASS 外資與北水資金流向儀表板</title>
+    <script src="https://cdn.jsdelivr.net/npm/plotly.js-dist@4.3.1/plotly.min.js"></script>
     <style>
         body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0d1117; color: #e6edf3; margin: 0; padding: 24px; }}
         .container {{ max-width: 1280px; margin: 0 auto; }}
@@ -475,7 +497,7 @@ def main():
         h1 {{ margin: 0; font-size: 1.45rem; }}
         .meta {{ color: #8b949e; font-size: 0.88rem; }}
         .tabs {{ display: flex; gap: 8px; margin-bottom: 20px; flex-wrap: wrap; }}
-        .tab-btn {{ background: #161b22; color: #8b949e; border: 1px solid #30363d; padding: 8px 16px; border-radius: 8px; cursor: pointer; font-weight: 600; transition: 0.15s; }}
+        .tab-btn {{ background: #161b22; color: #8b949e; border: 1px solid #30363d; padding: 8px 14px; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 0.88rem; transition: 0.15s; }}
         .tab-btn:hover {{ color: #e6edf3; border-color: #58a6ff; }}
         .tab-btn.active {{ background: #1f6feb; color: #ffffff; border-color: #1f6feb; }}
         .alert {{ padding: 12px 16px; border-radius: 8px; margin-bottom: 20px; font-size: 0.92rem; }}
@@ -493,21 +515,23 @@ def main():
         .data-table th, .data-table td {{ padding: 10px 12px; border-bottom: 1px solid #30363d; }}
         .data-table th:nth-child(1), .data-table td:nth-child(1),
         .data-table th:nth-child(2), .data-table td:nth-child(2) {{ text-align: left; }}
-        .data-table th {{ color: #8b949e; font-weight: 600; }}
+        .data-table th {{ color: #8b949e; font-weight: 600; position: sticky; top: 0; background: #161b22; }}
         .clickable-row {{ cursor: pointer; transition: background 0.15s; }}
-        .clickable-row:hover {{ background: rgba(88, 166, 255, 0.1); }}
+        .clickable-row:hover {{ background: rgba(88, 166, 255, 0.12); }}
         .badge {{ padding: 3px 8px; border-radius: 12px; font-size: 0.8rem; font-weight: 600; }}
         .badge-ok {{ background: rgba(38, 166, 154, 0.15); color: #80cbc4; }}
         .badge-warn {{ background: rgba(255, 167, 38, 0.2); color: #ffcc80; }}
+        .chart-tag {{ background: rgba(31, 111, 235, 0.25); color: #58a6ff; font-size: 0.75rem; padding: 2px 6px; border-radius: 4px; margin-left: 6px; }}
     </style>
 </head>
 <body>
     <div class="container">
         <header>
-            <h1>📊 港股 CCASS 外資與北水資金流向儀表板</h1>
+            <h1>📊 港股通 CCASS 外資與北水資金流向儀表板（共掃描 {len(results)} 隻）</h1>
             <div class="meta">最後更新：{hkt_now}</div>
         </header>
         {master_table_html}
+        <h3 style="margin-bottom:12px;">📈 外資買入 Top {len(top_items)} 個股詳細走勢</h3>
         <div id="ticker-tabs" class="tabs">{"".join(tab_buttons)}</div>
         {"".join(tab_sections)}
     </div>
@@ -528,13 +552,20 @@ def main():
                 document.getElementById('ticker-tabs').scrollIntoView({{ behavior: 'smooth', block: 'start' }});
             }}
         }}
+
+        function filterTable() {{
+            const q = document.getElementById("searchInput").value.toUpperCase();
+            document.querySelectorAll(".master-table tbody tr").forEach(tr => {{
+                tr.style.display = tr.innerText.toUpperCase().includes(q) ? "" : "none";
+            }});
+        }}
     </script>
 </body>
 </html>"""
 
     with open(OUTPUT_HTML, "w", encoding="utf-8") as f:
         f.write(full_html)
-    print(f"✅ 已成功生成 {OUTPUT_HTML}（共 {len(items)} 隻股票完成排名）。", flush=True)
+    print(f"✅ 已成功生成 {OUTPUT_HTML}（共 {len(results)} 隻股份）。")
 
 if __name__ == "__main__":
     main()

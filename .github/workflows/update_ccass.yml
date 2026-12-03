@@ -21,7 +21,7 @@ jobs:
           python-version: '3.11'
 
       - name: Install dependencies
-        run: pip install pandas yfinance plotly requests beautifulsoup4
+        run: pip install pandas yfinance plotly requests beautifulsoup4 akshare
 
       - name: Build CCASS Dashboard
         run: python build_dashboard.py

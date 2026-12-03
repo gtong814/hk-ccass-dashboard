@@ -429,4 +429,112 @@ def main():
             continue
 
         recent_days = price_df.index[-LOOKBACK_DAYS:]
-        ccass_df = load_or_
+        ccass_df = load_or_update_ccass_cache(ticker, recent_days, hkex_ctx)
+        if ccass_df.empty:
+            print(f"略過 {ticker}：無 CCASS 數據。", flush=True)
+            continue
+
+        section_html, metrics = build_ticker_section(ticker, ccass_df, price_df)
+        items.append({"html": section_html, "metrics": metrics})
+
+    if not items:
+        print("❌ 沒有可用的股票數據，無法生成儀表板。", flush=True)
+        return
+
+    items.sort(key=lambda x: x["metrics"]["fc_5d_pct"], reverse=True)
+
+    master_table_html = build_master_summary_table(items)
+    tab_buttons = []
+    tab_sections = []
+
+    for idx, item in enumerate(items):
+        is_active = idx == 0
+        m = item["metrics"]
+        active_cls = "active" if is_active else ""
+        display_style = "block" if is_active else "none"
+
+        tab_buttons.append(
+            f'<button id="btn_{m["tab_id"]}" class="tab-btn {active_cls}" '
+            f'onclick="openTab(\'{m["tab_id"]}\', this)">#{idx+1} {m["ticker"]}</button>'
+        )
+        tab_sections.append(item["html"].replace("{DISPLAY_STYLE}", display_style))
+
+    hkt_now = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M HKT")
+
+    full_html = f"""<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>港股 CCASS 外資與北水資金流向儀表板</title>
+    <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+    <style>
+        body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0d1117; color: #e6edf3; margin: 0; padding: 24px; }}
+        .container {{ max-width: 1280px; margin: 0 auto; }}
+        header {{ display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 16px; border-bottom: 1px solid #30363d; padding-bottom: 12px; flex-wrap: wrap; gap: 8px; }}
+        h1 {{ margin: 0; font-size: 1.45rem; }}
+        .meta {{ color: #8b949e; font-size: 0.88rem; }}
+        .tabs {{ display: flex; gap: 8px; margin-bottom: 20px; flex-wrap: wrap; }}
+        .tab-btn {{ background: #161b22; color: #8b949e; border: 1px solid #30363d; padding: 8px 16px; border-radius: 8px; cursor: pointer; font-weight: 600; transition: 0.15s; }}
+        .tab-btn:hover {{ color: #e6edf3; border-color: #58a6ff; }}
+        .tab-btn.active {{ background: #1f6feb; color: #ffffff; border-color: #1f6feb; }}
+        .alert {{ padding: 12px 16px; border-radius: 8px; margin-bottom: 20px; font-size: 0.92rem; }}
+        .alert-ok {{ background: rgba(38, 166, 154, 0.15); border: 1px solid #26a69a; color: #80cbc4; }}
+        .alert-warn {{ background: rgba(255, 167, 38, 0.15); border: 1px solid #ffa726; color: #ffcc80; }}
+        .kpi-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 24px; }}
+        .kpi-card {{ background: #161b22; border: 1px solid #30363d; border-radius: 10px; padding: 16px; }}
+        .kpi-title {{ color: #8b949e; font-size: 0.85rem; margin-bottom: 8px; }}
+        .kpi-val {{ font-size: 1.4rem; font-weight: 700; }}
+        .kpi-sub {{ color: #8b949e; font-size: 0.85rem; margin-top: 4px; }}
+        .pos {{ color: #26a69a; }}
+        .neg {{ color: #ef5350; }}
+        .panel {{ background: #161b22; border: 1px solid #30363d; border-radius: 10px; padding: 16px; margin-bottom: 24px; overflow-x: auto; }}
+        .data-table {{ width: 100%; border-collapse: collapse; font-size: 0.9rem; text-align: right; }}
+        .data-table th, .data-table td {{ padding: 10px 12px; border-bottom: 1px solid #30363d; }}
+        .data-table th:nth-child(1), .data-table td:nth-child(1),
+        .data-table th:nth-child(2), .data-table td:nth-child(2) {{ text-align: left; }}
+        .data-table th {{ color: #8b949e; font-weight: 600; }}
+        .clickable-row {{ cursor: pointer; transition: background 0.15s; }}
+        .clickable-row:hover {{ background: rgba(88, 166, 255, 0.1); }}
+        .badge {{ padding: 3px 8px; border-radius: 12px; font-size: 0.8rem; font-weight: 600; }}
+        .badge-ok {{ background: rgba(38, 166, 154, 0.15); color: #80cbc4; }}
+        .badge-warn {{ background: rgba(255, 167, 38, 0.2); color: #ffcc80; }}
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>📊 港股 CCASS 外資與北水資金流向儀表板</h1>
+            <div class="meta">最後更新：{hkt_now}</div>
+        </header>
+        {master_table_html}
+        <div id="ticker-tabs" class="tabs">{"".join(tab_buttons)}</div>
+        {"".join(tab_sections)}
+    </div>
+    <script>
+        function openTab(tabId, btn) {{
+            document.querySelectorAll('.tab-content').forEach(el => el.style.display = 'none');
+            document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
+            const activeEl = document.getElementById('tab_' + tabId);
+            activeEl.style.display = 'block';
+            btn.classList.add('active');
+            activeEl.querySelectorAll('.plotly-graph-div').forEach(plot => Plotly.Plots.resize(plot));
+        }}
+
+        function jumpToTab(tabId) {{
+            const btn = document.getElementById('btn_' + tabId);
+            if (btn) {{
+                openTab(tabId, btn);
+                document.getElementById('ticker-tabs').scrollIntoView({{ behavior: 'smooth', block: 'start' }});
+            }}
+        }}
+    </script>
+</body>
+</html>"""
+
+    with open(OUTPUT_HTML, "w", encoding="utf-8") as f:
+        f.write(full_html)
+    print(f"✅ 已成功生成 {OUTPUT_HTML}（共 {len(items)} 隻股票完成排名）。", flush=True)
+
+if __name__ == "__main__":
+    main()

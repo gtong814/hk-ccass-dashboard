@@ -22,7 +22,7 @@ TEST_LIMIT = None       # None = 跑齊全部港股通
 LOOKBACK_DAYS = 6       # 首次建庫設 6 日即可算出「5日淨變動」；全數建完後可改為 20 日
 TOP_N_CHARTS = 20       # 只為外資買入最多的前 20 名繪製 K 線圖（保持網頁秒開）
 MAX_WORKERS = 5         # 5 線程並行，速度與防封鎖最平衡
-MAX_RUN_MINUTES = 12    # 每次最多跑 12 分鐘即安全存檔並更新網頁，絕不逾時白跑
+MAX_RUN_MINUTES = 25    # 每次最多跑 25 分鐘即安全存檔並更新網頁，絕不逾時白跑
 
 DATA_DIR = "data"
 OUTPUT_HTML = "index.html"
@@ -55,20 +55,19 @@ def is_time_up() -> bool:
     return (time.time() - START_TIME) > (MAX_RUN_MINUTES * 60)
 
 # ==========================================
-# 1. 直接從港交所取得最新「港股通（滬+深）」完整名單
+# 1. 直接從港交所取得最新「南向港股通」名單（只抓港股，排除 A 股）
 # ==========================================
 def get_ggt_watchlist() -> dict[str, str]:
     watchlist = {}
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
-    for market in ["hk", "sz"]:
-        url = f"https://www3.hkexnews.hk/sdw/search/mutualmarket_c.aspx?t={market}"
-        try:
-            resp = requests.get(url, headers=headers, timeout=(10, 20))
-            resp.raise_for_status()
-            soup = BeautifulSoup(resp.text, "html.parser")
-            table = soup.find("table", id="mutualmarket-result")
-            if not table or not table.find("tbody"):
-                continue
+    # t=hk 已完整包含滬+深南向港股通；t=sz 是深圳 A 股 (7xxxx)，不應抓取
+    url = "https://www3.hkexnews.hk/sdw/search/mutualmarket_c.aspx?t=hk"
+    try:
+        resp = requests.get(url, headers=headers, timeout=(10, 20))
+        resp.raise_for_status()
+        soup = BeautifulSoup(resp.text, "html.parser")
+        table = soup.find("table", id="mutualmarket-result")
+        if table and table.find("tbody"):
             for tr in table.find("tbody").find_all("tr"):
                 code_td = tr.find("td", class_="col-stock-code")
                 name_td = tr.find("td", class_="col-stock-name")
@@ -80,13 +79,16 @@ def get_ggt_watchlist() -> dict[str, str]:
                 name = name_div.get_text(strip=True) if name_div else name_td.get_text(strip=True)
                 if not code_raw.isdigit():
                     continue
-                code_5d = code_raw.zfill(5)
-                yf_code = f"{code_5d.lstrip('0').zfill(4)}.HK"
+                code_int = int(code_raw)
+                # 只保留正常港股 (0001~9999)，排除 7xxxx 深圳A股、8xxxx 人民幣櫃台、9xxxx 上海A股
+                if not (1 <= code_int <= 9999):
+                    continue
+                yf_code = f"{str(code_int).zfill(4)}.HK"
                 watchlist[yf_code] = name
-        except Exception as e:
-            print(f"⚠️ 讀取港交所 {market} 名單失敗: {e}", flush=True)
+    except Exception as e:
+        print(f"⚠️ 讀取港交所港股通名單失敗: {e}", flush=True)
 
-    print(f"✅ 成功從港交所載入最新港股通名單，共 {len(watchlist)} 隻股份。", flush=True)
+    print(f"✅ 成功從港交所載入最新港股通名單，共 {len(watchlist)} 隻港股。", flush=True)
     return watchlist
 
 # ==========================================
@@ -483,7 +485,7 @@ def build_master_summary_table(ranked_items: list[dict], top_n: int) -> str:
     <div class="panel">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:8px;">
             <h3 style="margin:0;">🏆 港股通總覽排名 — 按外資託管行 5 日淨增持 (% 總股本)</h3>
-            <input type="text" id="searchInput" onkeyup="filterTable()" placeholder="🔍 搜尋代號或名稱（如 0700、HSBC）..."
+            <input type="text" id="searchInput" onkeyup="filterTable()" placeholder="🔍 搜尋代號或名稱（如 0700、騰訊）..."
                    style="width:100%; max-width:300px; padding:8px 12px; border-radius:6px; border:1px solid #30363d; background:#0d1117; color:#e6edf3;">
         </div>
         <div style="max-height: 460px; overflow-y: auto;">
@@ -519,7 +521,7 @@ def main():
     # 1. 分批下載全部股價
     price_map = batch_load_hk_prices([t for t, _ in items_to_run], LOOKBACK_DAYS)
 
-    # 2. 多線程高速抓取 CCASS（帶 12 分鐘安全存檔上限）
+    # 2. 多線程高速抓取 CCASS（帶 25 分鐘安全存檔上限）
     results = []
     unfinished_count = 0
     valid_tasks = [(t, n, price_map[t]) for t, n in items_to_run if t in price_map]

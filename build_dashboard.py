@@ -44,26 +44,44 @@ def classify_participant(pid: str) -> str:
     return PARTICIPANT_CATEGORIES.get(pid, "其他券商/散戶")
 
 # ==========================================
-# 1. 自動取得最新港股通名單
+# 1. 直接從港交所取得最新「港股通（滬+深）」完整名單
 # ==========================================
 def get_ggt_watchlist() -> dict[str, str]:
-    try:
-        df = ak.stock_hk_ggt_components_em()
-        watchlist = {}
-        for _, row in df.iterrows():
-            code_5d = str(row["代码"]).strip().zfill(5)
-            name = str(row["名称"]).strip()
-            yf_code = f"{code_5d.lstrip('0').zfill(4)}.HK"
-            watchlist[yf_code] = name
-        print(f"✅ 成功載入最新港股通名單，共 {len(watchlist)} 隻股份。")
+    watchlist = {}
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+    
+    # 分別抓取港交所「滬港通(hk)」與「深港通(sz)」的最新持股名單，合併即為完整港股通
+    for market in ["hk", "sz"]:
+        url = f"https://www3.hkexnews.hk/sdw/search/mutualmarket.aspx?t={market}"
+        try:
+            resp = requests.get(url, headers=headers, timeout=20)
+            resp.raise_for_status()
+            soup = BeautifulSoup(resp.text, "html.parser")
+            table = soup.find("table", id="mutualmarket-result")
+            if not table or not table.find("tbody"):
+                continue
+            for tr in table.find("tbody").find_all("tr"):
+                code_td = tr.find("td", class_="col-stock-code")
+                name_td = tr.find("td", class_="col-stock-name")
+                if not (code_td and name_td):
+                    continue
+                code_5d = code_td.find("div", class_="mobile-list-body").get_text(strip=True).zfill(5)
+                name = name_td.find("div", class_="mobile-list-body").get_text(strip=True)
+                yf_code = f"{code_5d.lstrip('0').zfill(4)}.HK"
+                watchlist[yf_code] = name
+        except Exception as e:
+            print(f"⚠️ 讀取港交所 {market} 名單失敗: {e}")
+
+    if watchlist:
+        print(f"✅ 成功從港交所載入最新港股通名單，共 {len(watchlist)} 隻股份。")
         return watchlist
-    except Exception as e:
-        print(f"⚠️ 取得港股通名單失敗 ({e})，改用預設權重股名單。")
-        return {
-            "0700.HK": "騰訊控股", "9988.HK": "阿里巴巴-W", "3690.HK": "美團-W",
-            "0941.HK": "中國移動", "0005.HK": "滙豐控股", "1299.HK": "友邦保險",
-            "0388.HK": "香港交易所", "1810.HK": "小米集團-W", "9618.HK": "京東集團-SW",
-        }
+
+    print("⚠️ 無法連線港交所名單，改用預設權重股名單。")
+    return {
+        "0700.HK": "騰訊控股", "9988.HK": "阿里巴巴-W", "3690.HK": "美團-W",
+        "0941.HK": "中國移動", "0005.HK": "滙豐控股", "1299.HK": "友邦保險",
+        "0388.HK": "香港交易所", "1810.HK": "小米集團-W", "9618.HK": "京東集團-SW",
+    }
 
 # ==========================================
 # 2. 抓取股價與 T+2 交易日對齊
